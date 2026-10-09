@@ -9,6 +9,9 @@ import {
   type EngineErrorKind,
   type LinkTarget,
   type OutlineItem,
+  type PrintJob,
+  type PrintOutcome,
+  type PrinterInfo,
   type Rect as RawRect,
   type SavedView,
   type SearchOptions,
@@ -20,6 +23,9 @@ export type {
   EngineErrorKind,
   LinkTarget,
   OutlineItem,
+  PrintJob,
+  PrintOutcome,
+  PrinterInfo,
   SavedView,
   SearchOptions,
 };
@@ -273,4 +279,17 @@ export async function getProperties(docId: number): Promise<DocumentProperties> 
 /** Saves the UI settings (a JSON object) in the local database. */
 export async function saveSettings(json: string): Promise<void> {
   unwrap(await commands.saveSettings(json));
+}
+
+/** The printers installed for this user, the default one first. */
+export async function listPrinters(): Promise<PrinterInfo[]> {
+  return unwrap(await commands.listPrinters());
+}
+
+/**
+ * Prints the pages laid out in the print-only container straight to a printer with these
+ * settings (no system print window). Resolves once the printer has the job.
+ */
+export async function printPages(job: PrintJob): Promise<PrintOutcome> {
+  return unwrap(await commands.printPages(job));
 }

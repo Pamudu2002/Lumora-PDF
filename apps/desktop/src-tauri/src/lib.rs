@@ -4,6 +4,7 @@ mod commands;
 mod error;
 mod ipc;
 mod logging;
+mod printing;
 mod protocol;
 mod state;
 

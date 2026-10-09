@@ -53,3 +53,36 @@ export function parsePageRange(text: string, pageCount: number): number[] | null
   }
   return pages;
 }
+
+/** Which pages to print. */
+export type PageChoice = "all" | "current" | "odd" | "even" | "range";
+
+/**
+ * The zero-based pages a choice selects, in print order, or null when a range is invalid.
+ * Odd and even count from page 1, as people number pages.
+ */
+export function selectPages(
+  choice: PageChoice,
+  pageCount: number,
+  currentPage: number,
+  rangeText: string,
+): number[] | null {
+  const all = Array.from({ length: pageCount }, (_, i) => i);
+  switch (choice) {
+    case "all":
+      return all;
+    case "current":
+      return pageCount > 0 ? [Math.min(Math.max(currentPage, 0), pageCount - 1)] : [];
+    case "odd":
+      return all.filter((i) => i % 2 === 0);
+    case "even":
+      return all.filter((i) => i % 2 === 1);
+    case "range":
+      return parsePageRange(rangeText, pageCount);
+  }
+}
+
+/** Sheets of paper a job uses: one page per side. */
+export function sheetCount(pages: number, copies: number, bothSides: boolean): number {
+  return (bothSides ? Math.ceil(pages / 2) : pages) * copies;
+}

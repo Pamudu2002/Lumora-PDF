@@ -14,8 +14,10 @@ export interface DialogProps {
   children: ReactNode;
   /** Buttons, right-aligned at the bottom. */
   footer?: ReactNode;
-  /** Wider dialogs hold tables or settings. */
-  size?: "md" | "lg";
+  /** Wider dialogs hold tables or settings; "xl" fits two columns. */
+  size?: "md" | "lg" | "xl";
+  /** The content brings its own padding, scrolling and footer (split layouts). */
+  flush?: boolean;
 }
 
 /** A modal dialog with a title, a close button, content and an optional footer. Esc closes it. */
@@ -27,6 +29,7 @@ export function Dialog({
   children,
   footer,
   size = "md",
+  flush = false,
 }: DialogProps) {
   const { t } = useTranslation();
   return (
@@ -36,7 +39,9 @@ export function Dialog({
         <RadixDialog.Content
           className={cn(
             "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100vh-64px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-line bg-surface-raised text-ink shadow-dialog",
-            size === "md" ? "w-[min(440px,calc(100vw-32px))]" : "w-[min(640px,calc(100vw-32px))]",
+            size === "md" && "w-[min(440px,calc(100vw-32px))]",
+            size === "lg" && "w-[min(640px,calc(100vw-32px))]",
+            size === "xl" && "w-[min(940px,calc(100vw-32px))]",
           )}
           // Without a description, tell Radix there is none (it warns otherwise).
           {...(description ? {} : { "aria-describedby": undefined })}
@@ -49,7 +54,11 @@ export function Dialog({
               </RadixDialog.Description>
             ) : null}
           </div>
-          <div className="min-h-0 overflow-y-auto px-5 py-4">{children}</div>
+          {flush ? (
+            <div className="mt-4 flex min-h-0 flex-col">{children}</div>
+          ) : (
+            <div className="min-h-0 overflow-y-auto px-5 py-4">{children}</div>
+          )}
           {footer ? (
             <div className="flex justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>
           ) : null}

@@ -35,5 +35,11 @@ tracing = "0.1"
 tracing-appender = "0.2.5"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
 
+# Printing straight to a printer (src/printing/windows.rs): WebView2's print API and the
+# Windows printer list. Same versions Tauri already uses, so nothing new is shipped.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Printing"] }
+
 [lints]
 workspace = true

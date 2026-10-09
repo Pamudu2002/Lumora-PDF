@@ -4,6 +4,7 @@ pub mod content;
 pub mod documents;
 pub mod links;
 pub mod os_files;
+pub mod printing;
 pub mod recent;
 pub mod search;
 pub mod settings;

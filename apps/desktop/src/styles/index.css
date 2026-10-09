@@ -150,8 +150,12 @@
     display: none !important;
   }
 
+  /* Each page is fitted to the paper (viewport units are the page box when printing). */
   #lumora-print img {
     display: block;
+    width: 100vw !important;
+    height: 100vh !important;
+    object-fit: contain;
     break-after: page;
   }
 

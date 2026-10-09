@@ -38,6 +38,7 @@ LLVM libc (Apache-2.0 WITH LLVM-exception). The full notices ship with the app i
 | `tauri-plugin-dialog` | Native open-file dialog | MIT OR Apache-2.0 |
 | `rusqlite` (feature `bundled`, via `libsqlite3-sys`) | Local database: recent files and saved views | MIT; bundled SQLite source is public domain |
 | `tauri-plugin-single-instance` | One window: later launches pass their files to it | MIT OR Apache-2.0 |
+| `webview2-com`, `windows` (Windows only; already used by Tauri) | Printer list and printing with settings from Lumora's print window | MIT OR Apache-2.0 |
 | `tauri-plugin-opener` | Opening confirmed web and email links in the default app | MIT OR Apache-2.0 |
 
 ## JavaScript packages (direct dependencies)

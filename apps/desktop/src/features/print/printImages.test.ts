@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { parsePageRange, printPageUrl, printScaleMilli } from "./printImages";
+import {
+  parsePageRange,
+  printPageUrl,
+  printScaleMilli,
+  selectPages,
+  sheetCount,
+} from "./printImages";
 
 describe("parsePageRange", () => {
   it("reads pages and ranges, one-based, without repeats", () => {
@@ -26,5 +32,23 @@ describe("print images", () => {
     expect(
       printPageUrl({ docId: 2, page: 4, scaleMilli: 4166, rev: 1 }, "lumora://localhost/"),
     ).toBe("lumora://localhost/print/2/4/4166?rev=1");
+  });
+});
+
+describe("selectPages", () => {
+  it("selects all, current, odd, even and ranges", () => {
+    expect(selectPages("all", 4, 2, "")).toEqual([0, 1, 2, 3]);
+    expect(selectPages("current", 4, 2, "")).toEqual([2]);
+    // Odd and even as people count pages: pages 1 and 3 are odd.
+    expect(selectPages("odd", 4, 0, "")).toEqual([0, 2]);
+    expect(selectPages("even", 5, 0, "")).toEqual([1, 3]);
+    expect(selectPages("range", 4, 0, "2-3")).toEqual([1, 2]);
+    expect(selectPages("range", 4, 0, "9")).toBeNull();
+    expect(selectPages("current", 0, 0, "")).toEqual([]);
+  });
+
+  it("counts sheets of paper", () => {
+    expect(sheetCount(5, 2, false)).toBe(10);
+    expect(sheetCount(5, 2, true)).toBe(6);
   });
 });

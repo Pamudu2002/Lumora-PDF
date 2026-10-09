@@ -39,6 +39,13 @@ export const commands = {
 	takeStartupFiles: () => __TAURI_INVOKE<string[]>("take_startup_files"),
 	/**  Saves the UI settings (a JSON object). */
 	saveSettings: (json: string) => typedError<null, AppError>(__TAURI_INVOKE("save_settings", { json })),
+	/**  The printers installed for this user, the default one first. */
+	listPrinters: () => typedError<PrinterInfo[], AppError>(__TAURI_INVOKE("list_printers")),
+	/**
+	 *  Prints the pages the UI has laid out for printing, with the user's settings, without showing
+	 *  the system print dialog. Waits until the printer has the job.
+	 */
+	printPages: (job: PrintJob) => typedError<PrintOutcome, AppError>(__TAURI_INVOKE("print_pages", { job })),
 	/**
 	 *  Starts searching a document for `query`, beginning at `start_page` and wrapping around.
 	 *  Cancels the document's previous search. Results arrive as [`SearchProgressEvent`]s.
@@ -145,6 +152,15 @@ export type DocumentProperties = {
 	fileSizeBytes: number | null,
 };
 
+/**  Printing on both sides of the paper. */
+export type Duplex = 
+/**  One side only. */
+"oneSided" | 
+/**  Both sides, flipped on the long edge (like a book). */
+"longEdge" | 
+/**  Both sides, flipped on the short edge (like a notepad). */
+"shortEdge";
+
 /**  A stable, serializable error code for the UI (which picks the user-facing message). */
 export type EngineErrorKind = 
 /**  See [`EngineError::LibraryLoad`]. */
@@ -239,6 +255,37 @@ export type PageSize = {
 export type PageText = {
 	/**  Text runs; consecutive runs on different lines are separated by a line break when copied. */
 	runs: TextRun[],
+};
+
+/**  The user's choices in the print dialog. */
+export type PrintJob = {
+	/**  Printer name, from [`list_printers`]. */
+	printer: string,
+	/**  Number of copies (1–999). */
+	copies: number,
+	/**  Landscape paper instead of portrait. */
+	landscape: boolean,
+	/**  Colour, or black and white when false. */
+	color: boolean,
+	/**  Both sides of the paper. */
+	duplex: Duplex,
+};
+
+/**  How a print job ended. */
+export type PrintOutcome = 
+/**  Sent to the printer. */
+"printed" | 
+/**  The printer is offline, missing or out of reach. */
+"printerUnavailable" | 
+/**  Something else went wrong (details are in the log). */
+"failed";
+
+/**  A printer the user can choose. */
+export type PrinterInfo = {
+	/**  Name as Windows shows it (also how it is chosen when printing). */
+	name: string,
+	/**  The Windows default printer. */
+	isDefault: boolean,
 };
 
 /**  A recent file and whether it is still there. */

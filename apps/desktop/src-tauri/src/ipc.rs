@@ -24,6 +24,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::recent::save_view,
             commands::os_files::take_startup_files,
             commands::settings::save_settings,
+            commands::printing::list_printers,
+            commands::printing::print_pages,
             commands::search::start_search,
             commands::search::cancel_search,
         ])
