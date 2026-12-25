@@ -1,4 +1,4 @@
-import type { Color, MarkupStyle } from "@/lib/ipc";
+import type { Color } from "@/lib/ipc";
 
 /** Colors offered for highlights. */
 export const HIGHLIGHT_COLORS = ["yellow", "green", "blue", "pink", "orange", "purple"] as const;
@@ -38,9 +38,9 @@ export const MARK_COLOR_CLASSES: Record<MarkColor, string> = {
   penBlack: "bg-pen-black",
 };
 
-/** The colors that suit a markup style. */
-export function colorsFor(style: MarkupStyle): readonly MarkColor[] {
-  return style === "highlight" ? HIGHLIGHT_COLORS : PEN_COLORS;
+/** A color as a CSS value, for previews of what is on a page. */
+export function cssColor({ r, g, b }: Color): string {
+  return `rgb(${r} ${g} ${b})`;
 }
 
 /** The named color with this value, if it is one of ours (other programs use any color). */

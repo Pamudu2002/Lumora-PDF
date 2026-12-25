@@ -1,41 +1,66 @@
-import { memo, useEffect } from "react";
-import { useTranslation } from "react-i18next";
-import { cn } from "@/lib/cn";
-import { getMarkup } from "@/lib/ipc";
+import { memo, useEffect, useMemo } from "react";
+import type { Rotation } from "@/features/viewer/layout";
+import { getAnnotations, type Annotation } from "@/lib/ipc";
+import type { PagePoints } from "@/lib/tiles";
 import { pageKey, useAnnotateStore } from "@/stores/annotate";
+import { AnnotationPreview } from "./AnnotationPreview";
+import { AnnotationShape } from "./AnnotationShape";
+import { DrawLayer } from "./DrawLayer";
+import { MarkupArea } from "./MarkupArea";
+import { MovedPreview } from "./MovedPreview";
+import type { PageFrame } from "./pagePoint";
+import { SelectionFrame } from "./SelectionFrame";
+import { TextBoxEditor } from "./TextBoxEditor";
+
+const NONE: Annotation[] = [];
 
 export interface AnnotationLayerProps {
   docId: number;
   page: number;
+  size: PagePoints;
+  rotation: Rotation;
   revision: number;
   /** CSS px per display point. */
   scale: number;
+  /** False in the View group, where only notes can be clicked. */
+  annotating: boolean;
 }
 
 /**
- * The text markup on a page as focusable areas, with an outline around the selected one. The marks
- * themselves are part of the rendered page. The areas ignore the pointer so text under them can
- * still be selected; `useMarkupPointer` finds the one that was clicked.
+ * What can be done with the annotations of a page: picking, moving and resizing them, drawing new
+ * ones and writing in them. The annotations themselves are part of the rendered page.
  */
 export const AnnotationLayer = memo(function AnnotationLayer({
   docId,
   page,
+  size,
+  rotation,
   revision,
   scale,
+  annotating,
 }: AnnotationLayerProps) {
-  const { t } = useTranslation();
   const items = useAnnotateStore((s) => s.pages[pageKey(docId, page)]);
   const selectedId = useAnnotateStore((s) =>
     s.selected?.docId === docId && s.selected.page === page ? s.selected.id : null,
   );
-  const select = useAnnotateStore((s) => s.select);
+  const tool = useAnnotateStore((s) => s.tool);
+  const allPending = useAnnotateStore((s) => s.pending);
+  const editor = useAnnotateStore((s) =>
+    s.editor?.docId === docId && s.editor.page === page ? s.editor : null,
+  );
+  const moving = useAnnotateStore((s) => s.dragging === "move" || s.nudged !== null);
   const setPage = useAnnotateStore((s) => s.setPage);
+  const { widthPt, heightPt } = size;
+  const frame = useMemo<PageFrame>(
+    () => ({ size: { width: widthPt, height: heightPt }, rotation, scale }),
+    [widthPt, heightPt, rotation, scale],
+  );
 
   useEffect(() => {
     let cancelled = false;
-    getMarkup(docId, page)
-      .then((markup) => {
-        if (!cancelled) setPage(docId, page, markup);
+    getAnnotations(docId, page)
+      .then((loaded) => {
+        if (!cancelled) setPage(docId, page, loaded);
       })
       // A page whose annotations can't be read still shows them in its image.
       .catch(() => undefined);
@@ -44,51 +69,75 @@ export const AnnotationLayer = memo(function AnnotationLayer({
     };
   }, [docId, page, revision, setPage]);
 
-  if (!items || items.length === 0) return null;
+  const pending = allPending.filter((p) => p.docId === docId && p.page === page);
+  const shapes = (items ?? []).filter(
+    ({ kind }) => kind.type !== "markup" && (annotating || kind.type === "note"),
+  );
+  const selected = items?.find((a) => a.id === selectedId) ?? null;
+  const framed = selected && selected.kind.type !== "markup" && tool === null && !editor;
+
   return (
     <div className="pointer-events-none absolute inset-0">
-      {items.map((item) => {
-        const left = Math.min(...item.rects.map((r) => r.x));
-        const top = Math.min(...item.rects.map((r) => r.y));
-        const name = t(`annotate.${item.style}`);
-        const comment = item.contents.trim();
-        return (
-          <button
-            key={item.id}
-            type="button"
-            data-annotation={item.id}
-            data-annotation-page={page}
-            aria-pressed={item.id === selectedId}
-            aria-label={
-              comment
-                ? t("annotate.markedWithComment", { name, page: page + 1, comment })
-                : t("annotate.marked", { name, page: page + 1 })
-            }
-            className="group absolute size-0 border-0 bg-transparent p-0 outline-none"
-            style={{ left: left * scale, top: top * scale }}
-            onClick={() => {
-              select({ docId, page, id: item.id });
-            }}
-          >
-            {item.rects.map((r, i) => (
-              <span
-                key={i}
-                data-annotation-area
-                className={cn(
-                  "absolute rounded-[2px] group-focus-visible:outline-2 group-focus-visible:outline-offset-1 group-focus-visible:outline-focus",
-                  item.id === selectedId && "outline-2 outline-offset-1 outline-brand",
-                )}
-                style={{
-                  left: (r.x - left) * scale,
-                  top: (r.y - top) * scale,
-                  width: r.width * scale,
-                  height: r.height * scale,
-                }}
+      {annotating
+        ? items?.map((item) =>
+            item.kind.type === "markup" && item.kind.rects.length > 0 ? (
+              <MarkupArea
+                key={item.id}
+                docId={docId}
+                annotation={item}
+                rects={item.kind.rects}
+                scale={scale}
+                selected={item.id === selectedId}
               />
-            ))}
-          </button>
-        );
-      })}
+            ) : null,
+          )
+        : null}
+      <svg
+        className="pointer-events-none absolute top-0 left-0 overflow-visible"
+        width={widthPt * scale}
+        height={heightPt * scale}
+      >
+        {shapes.map((item) => (
+          <AnnotationShape
+            key={item.id}
+            docId={docId}
+            annotation={item}
+            frame={frame}
+            selected={item.id === selectedId}
+            interactive={tool === null}
+          >
+            {(by) => (by ? <MovedPreview annotation={item} by={by} scale={scale} /> : null)}
+          </AnnotationShape>
+        ))}
+        {pending.map(({ key, annotation }) => (
+          <AnnotationPreview
+            key={key}
+            kind={annotation.kind}
+            rect={annotation.rect}
+            color={annotation.color}
+            opacity={annotation.opacity}
+            scale={scale}
+          />
+        ))}
+        {editor?.kind === "note" && editor.id === null ? (
+          <AnnotationPreview
+            kind={{ type: "note", icon: "Comment" }}
+            rect={editor.rect}
+            color={editor.style.color}
+            opacity={editor.style.opacity}
+            scale={scale}
+          />
+        ) : null}
+        {framed && !moving ? (
+          <SelectionFrame docId={docId} annotation={selected} frame={frame} />
+        ) : null}
+      </svg>
+      {annotating && tool ? (
+        <DrawLayer docId={docId} page={page} tool={tool} frame={frame} items={items ?? NONE} />
+      ) : null}
+      {editor?.kind === "freeText" ? (
+        <TextBoxEditor key={editor.id ?? "new"} editor={editor} scale={scale} />
+      ) : null}
     </div>
   );
 });

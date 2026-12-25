@@ -2,6 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { settleEdits } from "@/features/annotate/saveChanges";
 import { useDocumentsStore } from "@/stores/documents";
 
 function unsavedDocs() {
@@ -15,7 +16,9 @@ export function QuitDialog() {
   const [unsaved, setUnsaved] = useState<string[]>([]);
 
   useEffect(() => {
-    const unlisten = getCurrentWindow().onCloseRequested((event) => {
+    const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
+      // A comment that is still being typed counts as a change.
+      for (const doc of useDocumentsStore.getState().docs) await settleEdits(doc.id);
       const names = unsavedDocs().map((d) => d.fileName);
       if (names.length === 0) return;
       event.preventDefault();

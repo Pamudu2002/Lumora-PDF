@@ -136,6 +136,26 @@ export function SettingsDialog() {
           </Row>
         </Section>
 
+        <Section title={t("comments.title")}>
+          <Row
+            label={t("settings.author")}
+            hint={t("settings.authorHint")}
+            htmlFor={`${id}-author`}
+          >
+            <input
+              id={`${id}-author`}
+              type="text"
+              maxLength={100}
+              autoComplete="name"
+              value={settings.author}
+              className="h-control-sm w-52 flex-none rounded-md border border-line-strong bg-surface px-2 text-body text-ink outline-none focus:border-focus"
+              onChange={(e) => {
+                update({ author: e.target.value });
+              }}
+            />
+          </Row>
+        </Section>
+
         <Section title={t("settings.language")}>
           <Row label={t("settings.language")} htmlFor={`${id}-language`}>
             <select

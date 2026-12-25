@@ -1,49 +1,34 @@
-import { Highlighter, MousePointer2, Strikethrough, Trash2, Underline } from "lucide-react";
-import type { ReactNode } from "react";
+import { MousePointer2, SlidersHorizontal } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { ColorPicker } from "@/components/ui/ColorPicker";
 import { IconButton } from "@/components/ui/IconButton";
 import { Kbd } from "@/components/ui/Kbd";
-import { cn } from "@/lib/cn";
-import type { MarkupStyle } from "@/lib/ipc";
-import { MARK_COLOR_CLASSES, colorsFor, namedColor } from "@/lib/markColors";
-import { selectSelectedMarkup, useAnnotateStore } from "@/stores/annotate";
-import { chooseTool } from "./markSelection";
-import { SquigglyIcon } from "./SquigglyIcon";
-import { MARKUP_TOOLS } from "./tools";
+import { selectSelectedAnnotation, useAnnotateStore } from "@/stores/annotate";
+import { useUiStore } from "@/stores/ui";
+import { ShapesMenu } from "./ShapesMenu";
+import { StampMenu } from "./StampMenu";
+import { ToolButton } from "./ToolButton";
+import { TOOL_ICONS } from "./toolIcons";
+import { MARKUP_TOOLS, shortcutOf, type Tool } from "./tools";
 
 const ICON = { size: 18, strokeWidth: 1.75 } as const;
 
-const TOOL_ICONS: Record<MarkupStyle, ReactNode> = {
-  highlight: <Highlighter {...ICON} />,
-  underline: <Underline {...ICON} />,
-  strikeOut: <Strikethrough {...ICON} />,
-  squiggly: <SquigglyIcon {...ICON} />,
-};
+function iconOf(tool: Tool) {
+  const Icon = TOOL_ICONS[tool];
+  return <Icon {...ICON} />;
+}
 
 export interface AnnotateToolbarProps {
   docId: number;
 }
 
-/**
- * The secondary toolbar of the Annotate group: the markup tools, and the color of the tool in use
- * or of the annotation picked on the page.
- */
+/** The secondary toolbar of the Annotate group: the tools, and what to do with the one in use. */
 export function AnnotateToolbar({ docId }: AnnotateToolbarProps) {
   const { t } = useTranslation();
   const tool = useAnnotateStore((s) => s.tool);
-  const colors = useAnnotateStore((s) => s.colors);
-  const selected = useAnnotateStore((s) => s.selected);
-  const markup = useAnnotateStore(selectSelectedMarkup);
   const setTool = useAnnotateStore((s) => s.setTool);
-  const setColor = useAnnotateStore((s) => s.setColor);
-  const recolor = useAnnotateStore((s) => s.recolor);
-  const remove = useAnnotateStore((s) => s.remove);
-
-  const current = MARKUP_TOOLS.find((item) => item.style === tool);
-  const target = markup && selected?.docId === docId ? selected : null;
-  const style = target ? markup?.style : tool;
-  const locked = target !== null && markup?.editable === false;
+  const locked = useAnnotateStore((s) => selectSelectedAnnotation(s)?.editable === false);
+  const propertiesOpen = useUiStore((s) => s.propertiesOpen);
+  const setPropertiesOpen = useUiStore((s) => s.setPropertiesOpen);
 
   return (
     <div
@@ -62,60 +47,36 @@ export function AnnotateToolbar({ docId }: AnnotateToolbarProps) {
       />
       <Divider />
       {MARKUP_TOOLS.map((item) => (
-        <span key={item.style} className="relative inline-flex">
-          <IconButton
-            label={t(`annotate.${item.style}`)}
-            shortcut={item.shortcut}
-            icon={TOOL_ICONS[item.style]}
-            active={tool === item.style}
-            // Keep the text selection, so the tool can mark it.
-            onMouseDown={(e) => {
-              e.preventDefault();
-            }}
-            onClick={() => {
-              chooseTool(docId, item.style);
-            }}
-          />
-          <span
-            aria-hidden
-            className={cn(
-              "pointer-events-none absolute inset-x-[9px] bottom-1 h-[3px] rounded-[2px]",
-              MARK_COLOR_CLASSES[colors[item.style]],
-            )}
-          />
-        </span>
+        <ToolButton
+          key={item.tool}
+          docId={docId}
+          tool={item.tool}
+          icon={iconOf(item.tool)}
+          colored
+        />
       ))}
       <Divider />
-      {style && !locked ? (
-        <ColorPicker
-          label={t("annotate.colorOf", { name: t(`annotate.${style}`) })}
-          value={target ? namedColor(markup?.color ?? null) : colors[style]}
-          options={colorsFor(style).map((color) => ({
-            value: color,
-            label: t(`annotate.colors.${color}`),
-            className: MARK_COLOR_CLASSES[color],
-          }))}
-          onValueChange={(color) => {
-            if (target) void recolor(target, color);
-            else setColor(style, color);
-          }}
-        />
-      ) : null}
-      {target && markup && !locked ? (
-        <IconButton
-          className="ml-2"
-          label={t("annotate.delete", { name: t(`annotate.${markup.style}`).toLowerCase() })}
-          shortcut="Delete"
-          icon={<Trash2 {...ICON} />}
-          onClick={() => void remove(target)}
-        />
-      ) : null}
-      {target && !locked ? null : (
-        <span className="ml-2 flex min-w-0 items-center gap-1.5 truncate text-label text-ink-muted">
-          {locked ? t("annotate.hintLocked") : t(current?.hint ?? "annotate.hintSelect")}
-          {current && !locked ? <Kbd>{current.shortcut}</Kbd> : null}
+      <ToolButton docId={docId} tool="note" icon={iconOf("note")} />
+      <ToolButton docId={docId} tool="freeText" icon={iconOf("freeText")} />
+      <ToolButton docId={docId} tool="ink" icon={iconOf("ink")} colored />
+      <ShapesMenu />
+      <ToolButton docId={docId} tool="arrow" icon={iconOf("arrow")} />
+      <StampMenu docId={docId} />
+      <ToolButton docId={docId} tool="eraser" icon={iconOf("eraser")} />
+      <span className="ml-2 flex min-w-0 flex-1 items-center gap-1.5 text-label text-ink-muted">
+        <span className="truncate">
+          {locked ? t("annotate.hintLocked") : t(`annotate.hints.${tool ?? "select"}`)}
         </span>
-      )}
+        {tool ? <Kbd>{shortcutOf(tool)}</Kbd> : null}
+      </span>
+      <IconButton
+        label={t("annotate.properties")}
+        icon={<SlidersHorizontal {...ICON} />}
+        active={propertiesOpen}
+        onClick={() => {
+          setPropertiesOpen(!propertiesOpen);
+        }}
+      />
     </div>
   );
 }

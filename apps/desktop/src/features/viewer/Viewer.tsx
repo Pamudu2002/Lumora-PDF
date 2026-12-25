@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { AnnotateToolbar } from "@/features/annotate/AnnotateToolbar";
+import { PropertiesPanel } from "@/features/annotate/PropertiesPanel";
 import { useAnnotateShortcuts } from "@/features/annotate/useAnnotateShortcuts";
 import { PrintDialog } from "@/features/print/PrintDialog";
 import { Sidebar } from "@/features/sidebar/Sidebar";
@@ -33,11 +34,13 @@ export function Viewer({ doc }: ViewerProps) {
     init(doc.id);
   }, [doc.id, init]);
   useViewerShortcuts(doc.id);
+  // Before the page keys, so arrow keys move the selected annotation instead of turning pages.
+  useAnnotateShortcuts(doc.id);
   usePageKeys(doc.id, doc.info.pageCount);
   useFind(doc.id);
   useRememberView(doc);
-  useAnnotateShortcuts(doc.id);
   const group = useAnnotateStore((s) => s.group);
+  const propertiesOpen = useUiStore((s) => s.propertiesOpen);
   const findOpen = useSearchStore((s) => s.findOpen);
   const pageDarkMode = useSettingsStore((s) => s.pageDarkMode);
 
@@ -45,7 +48,7 @@ export function Viewer({ doc }: ViewerProps) {
     <div className="flex h-full flex-col">
       <MainToolbar doc={doc} />
       {group === "annotate" ? <AnnotateToolbar docId={doc.id} /> : <ViewToolbar docId={doc.id} />}
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         {sidebarOpen ? <Sidebar doc={doc} /> : null}
         <main className="relative min-w-0 flex-1">
           <DocumentView doc={doc} dark={pageDarkMode} />
@@ -55,6 +58,7 @@ export function Viewer({ doc }: ViewerProps) {
           <PrintDialog doc={doc} />
           <PropertiesDialog doc={doc} />
         </main>
+        {group === "annotate" && propertiesOpen ? <PropertiesPanel docId={doc.id} /> : null}
       </div>
     </div>
   );

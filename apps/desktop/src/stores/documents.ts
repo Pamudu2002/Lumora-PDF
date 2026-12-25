@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { i18n } from "@/i18n";
 import { editErrorMessage, openErrorMessage } from "@/lib/errors";
 import {
   IpcError,
@@ -6,12 +7,14 @@ import {
   openDocument,
   redoEdit,
   saveDocument,
+  saveDocumentAs,
   saveView,
   undoEdit,
   type EditStatus,
   type OpenDocument,
   type SavedView,
 } from "@/lib/ipc";
+import { inOrder, unfinishedEdits } from "./editQueue";
 import { useSearchStore } from "./search";
 import { useSettingsStore } from "./settings";
 import { clampZoom, useViewerStore, type DocView, type ZoomMode } from "./viewer";
@@ -23,7 +26,6 @@ const ZOOM_MODES: readonly string[] = [
   "auto",
 ] satisfies ZoomMode[];
 
-/** The parts of a saved view that the viewer can use. */
 /** The view a document opens with before anything was saved for it: the default settings. */
 function defaultView(): Partial<DocView> {
   const { defaultZoom, defaultLayout } = useSettingsStore.getState();
@@ -37,6 +39,7 @@ function defaultView(): Partial<DocView> {
   return view;
 }
 
+/** The parts of a saved view that the viewer can use. */
 function restoredView(view: SavedView, pageCount: number): Partial<DocView> {
   const restored: Partial<DocView> = defaultView();
   if (view.page > 0 && view.page < pageCount) restored.currentPage = view.page;
@@ -106,6 +109,8 @@ interface DocumentsState {
   redo: (docId: number) => Promise<void>;
   /** Saves a document. Resolves to false (and shows why) when it didn't work. */
   save: (docId: number) => Promise<boolean>;
+  /** Saves a document as a new file, which its tab then shows. */
+  saveAs: (docId: number, path: string) => Promise<boolean>;
   /** Shows a message about a document. */
   reportFailure: (docId: number, message: string) => void;
   dismissFailure: () => void;
@@ -116,7 +121,7 @@ function fileNameOf(path: string): string {
 }
 
 /** Paths compare equal regardless of slash direction and (as on Windows) letter case. */
-function samePath(a: string, b: string): boolean {
+export function samePath(a: string, b: string): boolean {
   const norm = (p: string) => p.replace(/\//g, "\\").toLowerCase();
   return norm(a) === norm(b);
 }
@@ -231,6 +236,9 @@ export const useDocumentsStore = create<DocumentsState>()((set, get) => {
     close: async (docId) => {
       const id = docId ?? get().activeId;
       if (id === null) return;
+      // A comment that was just typed may still be on its way into the document.
+      const unfinished = unfinishedEdits(id);
+      if (unfinished) await unfinished;
       if (get().dirty[id]) {
         set({ pendingClose: id, activeId: id });
         return;
@@ -285,7 +293,7 @@ export const useDocumentsStore = create<DocumentsState>()((set, get) => {
 
     undo: async (docId) => {
       try {
-        get().applyStatus(docId, await undoEdit(docId));
+        get().applyStatus(docId, await inOrder(docId, () => undoEdit(docId)));
       } catch (error) {
         get().reportFailure(docId, editErrorMessage(error));
       }
@@ -293,7 +301,7 @@ export const useDocumentsStore = create<DocumentsState>()((set, get) => {
 
     redo: async (docId) => {
       try {
-        get().applyStatus(docId, await redoEdit(docId));
+        get().applyStatus(docId, await inOrder(docId, () => redoEdit(docId)));
       } catch (error) {
         get().reportFailure(docId, editErrorMessage(error));
       }
@@ -303,7 +311,30 @@ export const useDocumentsStore = create<DocumentsState>()((set, get) => {
       if (get().saving[docId]) return false;
       set((s) => ({ saving: { ...s.saving, [docId]: true } }));
       try {
-        get().applyStatus(docId, await saveDocument(docId));
+        get().applyStatus(docId, await inOrder(docId, () => saveDocument(docId)));
+        return true;
+      } catch (error) {
+        get().reportFailure(docId, editErrorMessage(error));
+        return false;
+      } finally {
+        set((s) => ({ saving: without(s.saving, docId) }));
+      }
+    },
+
+    saveAs: async (docId, path) => {
+      if (get().saving[docId]) return false;
+      if (get().docs.some((d) => d.id !== docId && samePath(d.path, path))) {
+        get().reportFailure(docId, i18n.t("editErrors.openInTab"));
+        return false;
+      }
+      set((s) => ({ saving: { ...s.saving, [docId]: true } }));
+      try {
+        const saved = await inOrder(docId, () => saveDocumentAs(docId, path));
+        const { fileName } = saved;
+        set((s) => ({
+          docs: s.docs.map((d) => (d.id === docId ? { ...d, path: saved.path, fileName } : d)),
+        }));
+        get().applyStatus(docId, saved.status);
         return true;
       } catch (error) {
         get().reportFailure(docId, editErrorMessage(error));

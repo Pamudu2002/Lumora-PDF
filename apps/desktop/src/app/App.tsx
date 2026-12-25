@@ -6,6 +6,7 @@ import { Viewer } from "@/features/viewer/Viewer";
 import { useApplyLanguage } from "@/i18n/useApplyLanguage";
 import { useApplyTheme } from "@/lib/theme/useApplyTheme";
 import { usePrintShortcut } from "@/features/print/usePrintShortcut";
+import { RecoveryDialog } from "@/features/recovery/RecoveryDialog";
 import { SettingsDialog } from "@/features/settings/SettingsDialog";
 import { useSettingsShortcut } from "@/features/settings/useSettingsShortcut";
 import { QuitDialog } from "@/features/tabs/QuitDialog";
@@ -85,6 +86,7 @@ export function App() {
       <QuitDialog />
       <PasswordDialog />
       <SettingsDialog />
+      <RecoveryDialog />
     </TooltipProvider>
   );
 }

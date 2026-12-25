@@ -29,18 +29,32 @@ export const commands = {
 	getProperties: (docId: number) => typedError<DocumentProperties, AppError>(__TAURI_INVOKE("get_properties", { docId })),
 	/**  The annotations on one page. */
 	getAnnotations: (docId: number, page: number) => typedError<Annotation[], AppError>(__TAURI_INVOKE("get_annotations", { docId, page })),
-	/**  Highlights, underlines or strikes out text on a page. */
-	addMarkup: (docId: number, page: number, markup: NewMarkup) => typedError<EditOutcome, AppError>(__TAURI_INVOKE("add_markup", { docId, page, markup })),
-	/**  Changes an annotation's color, opacity or comment. */
-	updateAnnotation: (docId: number, page: number, id: string, changes: AnnotationChanges) => typedError<EditOutcome, AppError>(__TAURI_INVOKE("update_annotation", { docId, page, id, changes })),
-	/**  Deletes an annotation with its popup and replies. */
-	deleteAnnotation: (docId: number, page: number, id: string) => typedError<EditOutcome, AppError>(__TAURI_INVOKE("delete_annotation", { docId, page, id })),
+	/**  Adds, changes and deletes annotations: all of `edits` as one step for undo, or none of them. */
+	editAnnotations: (docId: number, edits: AnnotationEdit[]) => typedError<EditOutcome, AppError>(__TAURI_INVOKE("edit_annotations", { docId, edits })),
+	/**  Checks that a file is a picture that can be used as a stamp, and returns its size. */
+	getPictureSize: (path: string) => typedError<PictureSize, AppError>(__TAURI_INVOKE("get_picture_size", { path })),
+	/**  Every comment in the document with its replies, status and the text it marks. */
+	getComments: (docId: number) => typedError<Comment[], AppError>(__TAURI_INVOKE("get_comments", { docId })),
+	/**  The text under some areas of a page, to copy what an annotation marks. */
+	getTextUnder: (docId: number, page: number, rects: Rect[]) => typedError<string, AppError>(__TAURI_INVOKE("get_text_under", { docId, page, rects })),
+	/**  Writes the document's comments to a file the user picked. */
+	exportComments: (docId: number, path: string, format: CommentFormat) => typedError<null, AppError>(__TAURI_INVOKE("export_comments", { docId, path, format })),
+	/**  Adds the comments of an XFDF file, skipping ones the document already has. */
+	importComments: (docId: number, path: string) => typedError<EditOutcome, AppError>(__TAURI_INVOKE("import_comments", { docId, path })),
 	/**  Undoes the last change. */
 	undoEdit: (docId: number) => typedError<EditStatus, AppError>(__TAURI_INVOKE("undo_edit", { docId })),
 	/**  Makes the last undone change again. */
 	redoEdit: (docId: number) => typedError<EditStatus, AppError>(__TAURI_INVOKE("redo_edit", { docId })),
 	/**  Saves the document's changes to its file. */
 	saveDocument: (docId: number) => typedError<EditStatus, AppError>(__TAURI_INVOKE("save_document", { docId })),
+	/**  Saves the document with its changes as a new file, which it belongs to from then on. */
+	saveDocumentAs: (docId: number, path: string) => typedError<SavedAs, AppError>(__TAURI_INVOKE("save_document_as", { docId, path })),
+	/**  The documents with changes left behind by an earlier session. */
+	listRecoverable: () => typedError<RecoverableDocument[], AppError>(__TAURI_INVOKE("list_recoverable")),
+	/**  Puts left-behind changes back into their document, which was just opened as `doc_id`. */
+	recoverChanges: (id: string, docId: number) => typedError<EditStatus, AppError>(__TAURI_INVOKE("recover_changes", { id, docId })),
+	/**  Deletes left-behind changes. */
+	discardRecoverable: (id: string) => typedError<null, AppError>(__TAURI_INVOKE("discard_recoverable", { id })),
 	/**  Opens a link from a document in the default browser or mail app. The UI asks the user first. */
 	openExternalLink: (url: string) => typedError<null, AppError>(__TAURI_INVOKE("open_external_link", { url })),
 	/**  Recently opened files, newest first. Empty when the database is unavailable. */
@@ -95,7 +109,7 @@ export type Annotation = {
 	contents: string,
 	/**  Who made it. */
 	author: string | null,
-	/**  When it last changed, `YYYY-MM-DD HH:MM` when it could be parsed. */
+	/**  When it last changed, as an ISO 8601 time when it could be parsed. */
 	modified: string | null,
 	/**  The annotation this one replies to. */
 	replyTo: string | null,
@@ -113,7 +127,40 @@ export type AnnotationChanges = {
 	opacity: number | null,
 	/**  New comment text. */
 	contents: string | null,
+	/**  New author; empty for none. */
+	author: string | null,
+	/**  New shape and style. Must be the same kind of annotation. */
+	kind: AnnotationKind | null,
+	/**  New position and size, for the kinds that are placed with a rectangle. */
+	rect: Rect | null,
+	/**  Moves the annotation by this much, keeping its look exactly. */
+	offset: Point | null,
 };
+
+/**  One change to a document's annotations. */
+export type AnnotationEdit = 
+/**  Adds an annotation. */
+{ type: "add"; 
+/**  The page. */
+page: number; 
+/**  What to add. */
+annotation: NewAnnotation; 
+/**  For a stamp: the picture file it shows. */
+imagePath: string | null } | 
+/**  Changes an annotation. */
+{ type: "update"; 
+/**  The page it is on. */
+page: number; 
+/**  Its id. */
+id: string; 
+/**  What to change. */
+changes: AnnotationChanges } | 
+/**  Deletes an annotation with its popup and replies. */
+{ type: "delete"; 
+/**  The page it is on. */
+page: number; 
+/**  Its id. */
+id: string };
 
 /**  What an annotation is, with the data specific to its type. */
 export type AnnotationKind = 
@@ -123,14 +170,25 @@ export type AnnotationKind =
 style: MarkupStyle; 
 /**  The marked areas, one per line of text. */
 rects: Rect[] } | 
-/**  A sticky note. */
+/**  A sticky note, or a reply to another annotation. */
 { type: "note"; 
 /**  The icon's name, e.g. "Comment". */
 icon: string } | 
-/**  Text written on the page. */
+/**
+ *  Text written on the page. The annotation's color is the color of the text and border, and
+ *  its contents are the text.
+ */
 { type: "freeText"; 
-/**  Text size in points, if the file states one. */
-fontSize: number | null } | 
+/**  Typeface. */
+font: TextFont; 
+/**  Text size in points. */
+fontSize: number | null; 
+/**  Line alignment. */
+align: TextAlign; 
+/**  Border width in points; 0 for none. */
+width: number | null; 
+/**  Background color, if filled. */
+fill: Color | null } | 
 /**  Freehand strokes. */
 { type: "ink"; 
 /**  The points of each stroke. */
@@ -157,10 +215,10 @@ start: Point;
 end: Point; 
 /**  Line width in points. */
 width: number | null; 
-/**  The ending drawn at the start, e.g. "None" or "OpenArrow". */
-startEnding: string; 
+/**  The ending drawn at the start. */
+startEnding: LineEnding; 
 /**  The ending drawn at the end. */
-endEnding: string } | 
+endEnding: LineEnding } | 
 /**  A closed shape with straight edges. */
 { type: "polygon"; 
 /**  Its corners. */
@@ -210,6 +268,27 @@ export type Color = {
 	/**  Blue. */
 	b: number,
 };
+
+/**  An annotation with its replies. */
+export type Comment = {
+	/**  The annotation itself. */
+	annotation: Annotation,
+	/**  The text it marks, for highlights and the like; empty otherwise. */
+	quote: string,
+	/**  Replies in the order they were made, including replies to replies. */
+	replies: Annotation[],
+	/**  The review status set last: "Accepted", "Rejected", "Completed" or "Cancelled". */
+	status: string | null,
+};
+
+/**  A file format for exported comments. */
+export type CommentFormat = 
+/**  A readable list. */
+"markdown" | 
+/**  A table for spreadsheet programs. */
+"csv" | 
+/**  The format PDF programs exchange comments in. */
+"xfdf";
 
 /**  Facts about an open document. */
 export type DocInfo = {
@@ -292,10 +371,10 @@ export type Duplex =
 /**  Both sides, flipped on the short edge (like a notepad). */
 "shortEdge";
 
-/**  The outcome of a change to an annotation. */
+/**  The outcome of a change to annotations. */
 export type EditOutcome = {
-	/**  The annotation that was added, changed or removed. */
-	annotation: string,
+	/**  The annotations that were added, changed or removed. Empty when nothing changed. */
+	annotations: string[],
 	/**  The document's state after the change. */
 	status: EditStatus,
 };
@@ -357,6 +436,29 @@ export type FontInfo = {
 	embedded: boolean,
 };
 
+/**  The shape at an end of a line. */
+export type LineEnding = 
+/**  Nothing. */
+"none" | 
+/**  A filled square. */
+"square" | 
+/**  A filled circle. */
+"circle" | 
+/**  A filled diamond. */
+"diamond" | 
+/**  An arrowhead of two lines. */
+"openArrow" | 
+/**  A filled arrowhead. */
+"closedArrow" | 
+/**  A short line across the end. */
+"butt" | 
+/**  An open arrowhead pointing back along the line. */
+"reverseOpenArrow" | 
+/**  A filled arrowhead pointing back along the line. */
+"reverseClosedArrow" | 
+/**  A short slanted line. */
+"slash";
+
 /**  Where a link goes. */
 export type LinkTarget = 
 /**  A page in this document. */
@@ -379,20 +481,27 @@ export type MarkupStyle =
 /**  A wavy line under the text. */
 "squiggly";
 
-/**  Text markup to add to a page. */
-export type NewMarkup = {
-	/**  Highlight, underline, strikeout or squiggly. */
-	style: MarkupStyle,
-	/**  The areas to mark, one per line of text. */
-	rects: Rect[],
+/**  An annotation to add to a page. */
+export type NewAnnotation = {
+	/**  What to add. */
+	kind: AnnotationKind,
+	/**
+	 *  Where notes, text boxes, rectangles, ellipses and stamps go. The other kinds carry their
+	 *  own positions.
+	 */
+	rect: Rect | null,
 	/**  Its color. */
 	color: Color,
 	/**  0 (invisible) to 1 (solid). */
 	opacity: number | null,
-	/**  The comment text; may be empty. */
+	/**  The comment text, or the text of a text box; may be empty. */
 	contents: string,
 	/**  Who made it. */
 	author: string | null,
+	/**  For a note: the annotation it replies to. Replies are listed with the comments, not drawn. */
+	replyTo: string | null,
+	/**  For a reply: the review state it sets, e.g. "Accepted". */
+	state: string | null,
 };
 
 /**  Sent when another launch of Lumora asks the running window to open files. */
@@ -439,6 +548,14 @@ export type PageSize = {
 export type PageText = {
 	/**  Text runs; consecutive runs on different lines are separated by a line break when copied. */
 	runs: TextRun[],
+};
+
+/**  The size of a PNG or JPEG file in pixels. */
+export type PictureSize = {
+	/**  Width. */
+	width: number,
+	/**  Height. */
+	height: number,
 };
 
 /**  A point in display points. */
@@ -502,6 +619,18 @@ export type RecentFile = {
 	view: SavedView,
 };
 
+/**  A document with changes that were never saved, from a session that ended unexpectedly. */
+export type RecoverableDocument = {
+	/**  Identifies it in the other calls. */
+	id: string,
+	/**  The PDF. */
+	path: string,
+	/**  The PDF's file name. */
+	fileName: string,
+	/**  When its changes were last kept, in seconds since 1970. */
+	savedAt: number,
+};
+
 /**  A rectangle in display points. */
 export type Rect = {
 	/**  Left edge. */
@@ -512,6 +641,14 @@ export type Rect = {
 	width: number | null,
 	/**  Height. */
 	height: number | null,
+};
+
+/**  A document saved as a new file. */
+export type SavedAs = {
+	/**  The document, with its new path and name. */
+	document: DocSummary,
+	/**  Its state after saving. */
+	status: EditStatus,
 };
 
 /**  How a document was last viewed, restored when it is opened again. */
@@ -569,6 +706,24 @@ export type SearchProgressEvent = {
 	/**  Matches and counters. */
 	progress: SearchProgress,
 };
+
+/**  How the lines of a text box are aligned. */
+export type TextAlign = 
+/**  To the left edge. */
+"left" | 
+/**  Centered. */
+"center" | 
+/**  To the right edge. */
+"right";
+
+/**  The typeface of a text box. These are standard PDF fonts, so nothing is embedded. */
+export type TextFont = 
+/**  Helvetica. */
+"sans" | 
+/**  Times. */
+"serif" | 
+/**  Courier. */
+"mono";
 
 /**  A run of text on one line, as PDFium groups it. */
 export type TextRun = {

@@ -55,8 +55,12 @@ export interface RunningApp {
   close: () => Promise<void>;
 }
 
-/** Starts the app with `args` (PDF paths open as tabs) and returns its page once the UI is up. */
-export async function launchApp(args: string[] = []): Promise<RunningApp> {
+/** Starts the app with `args` (PDF paths open as tabs) and returns its page once the UI is up.
+ * `env` adds environment variables. */
+export async function launchApp(
+  args: string[] = [],
+  env: Record<string, string> = {},
+): Promise<RunningApp> {
   if (!existsSync(APP_EXE)) {
     throw new Error(`${APP_EXE} not found. Build it first: pnpm build:e2e`);
   }
@@ -65,6 +69,7 @@ export async function launchApp(args: string[] = []): Promise<RunningApp> {
   const child: ChildProcess = spawn(APP_EXE, args, {
     env: {
       ...process.env,
+      ...env,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
       WEBVIEW2_USER_DATA_FOLDER: profile,
     },
@@ -128,6 +133,20 @@ export async function launchApp(args: string[] = []): Promise<RunningApp> {
 /** Empties the E2E build's data folder (recent files, saved views, settings). */
 export function resetAppData(): void {
   rmSync(APP_DATA, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
+/** Answers the app's native file dialogs with a path, because tests can't click in them. */
+export async function answerFileDialogs(page: Page, path: string): Promise<void> {
+  await page.evaluate((answer) => {
+    // Tauri sends each command as a request; its own functions can't be replaced.
+    const send = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!decodeURIComponent(url).includes("plugin:dialog|")) return send(input, init);
+      const headers = { "Content-Type": "application/json", "Tauri-Response": "ok" };
+      return Promise.resolve(new Response(JSON.stringify(answer), { headers }));
+    };
+  }, path);
 }
 
 /** Waits until every tile image on screen has loaded. */

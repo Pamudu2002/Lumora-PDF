@@ -1,33 +1,7 @@
-import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import {
-  CORPUS,
-  expect,
-  launchApp,
-  resetAppData,
-  test as base,
-  waitForTiles,
-  type RunningApp,
-} from "./app";
-
-const ORIGINAL = readFileSync(join(CORPUS, "long-250-pages.pdf"));
-
-/** A running app with a copy of a corpus file, so saving never changes the corpus. */
-const test = base.extend<{ copy: { app: RunningApp; folder: string; file: string } }>({
-  // eslint-disable-next-line no-empty-pattern -- Playwright needs the destructuring
-  copy: async ({}, use) => {
-    resetAppData();
-    const folder = mkdtempSync(join(tmpdir(), "lumora-e2e-file-"));
-    const file = join(folder, "report.pdf");
-    copyFileSync(join(CORPUS, "long-250-pages.pdf"), file);
-    const app = await launchApp([file]);
-    await use({ app, folder, file });
-    await app.close();
-    rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
-  },
-});
+import { expect, waitForTiles } from "./app";
+import { ORIGINAL, test } from "./copy";
 
 const unsaved = (page: Page) => page.getByRole("img", { name: "Unsaved changes" });
 

@@ -21,6 +21,8 @@ export interface Settings {
   defaultLayout: LayoutMode;
   wheel: WheelAction;
   language: Language;
+  /** The name put on new comments; empty for none. */
+  author: string;
 }
 
 interface SettingsState extends Settings {
@@ -37,6 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultLayout: "continuous",
   wheel: "scroll",
   language: "en",
+  author: "",
 };
 
 declare global {
@@ -104,6 +107,7 @@ export const useSettingsStore = create<SettingsState>()(
         defaultLayout: s.defaultLayout,
         wheel: s.wheel,
         language: s.language,
+        author: s.author,
       }),
     },
   ),

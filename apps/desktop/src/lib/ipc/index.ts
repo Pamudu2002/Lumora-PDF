@@ -3,40 +3,53 @@
 import {
   commands,
   events,
-  type AnnotationChanges,
+  type Annotation as RawAnnotation,
+  type AnnotationChanges as RawChanges,
+  type AnnotationKind as RawKind,
   type AppError,
   type Color,
+  type CommentFormat,
   type DocInfo,
   type DocumentProperties,
   type EditOutcome,
   type EditStatus,
   type EngineErrorKind,
+  type LineEnding,
   type LinkTarget,
   type MarkupStyle,
   type OutlineItem,
   type PrintJob,
   type PrintOutcome,
+  type Point as RawPoint,
   type PrinterInfo,
+  type RecoverableDocument,
   type Rect as RawRect,
   type SavedView,
   type SearchOptions,
+  type TextAlign,
+  type TextFont,
 } from "./bindings";
 
 export type {
   Color,
+  CommentFormat,
   DocInfo,
   DocumentProperties,
   EditOutcome,
   EditStatus,
   EngineErrorKind,
+  LineEnding,
   LinkTarget,
   MarkupStyle,
   OutlineItem,
   PrintJob,
   PrintOutcome,
   PrinterInfo,
+  RecoverableDocument,
   SavedView,
   SearchOptions,
+  TextAlign,
+  TextFont,
 };
 
 /** A rectangle in display points (top-left origin). */
@@ -64,6 +77,156 @@ function finiteRect(r: RawRect): Rect | null {
   return x === null || y === null || width === null || height === null
     ? null
     : { x, y, width, height };
+}
+
+/** A point in display points. */
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** What an annotation is, with the data specific to its type. */
+export type AnnotationKind =
+  | { type: "markup"; style: MarkupStyle; rects: Rect[] }
+  | { type: "note"; icon: string }
+  | {
+      type: "freeText";
+      font: TextFont;
+      fontSize: number;
+      align: TextAlign;
+      width: number;
+      fill: Color | null;
+    }
+  | { type: "ink"; strokes: Point[][]; width: number }
+  | { type: "square"; width: number; fill: Color | null }
+  | { type: "circle"; width: number; fill: Color | null }
+  | {
+      type: "line";
+      start: Point;
+      end: Point;
+      width: number;
+      startEnding: LineEnding;
+      endEnding: LineEnding;
+    }
+  | { type: "polygon"; points: Point[]; width: number; fill: Color | null }
+  | { type: "polyLine"; points: Point[]; width: number }
+  | { type: "stamp"; name: string }
+  | { type: "other"; subtype: string };
+
+/** An annotation on a page. */
+export interface Annotation {
+  id: string;
+  page: number;
+  kind: AnnotationKind;
+  /** Its bounding box. */
+  rect: Rect;
+  color: Color | null;
+  opacity: number;
+  /** The comment, or the text of a text box. */
+  contents: string;
+  author: string | null;
+  /** When it last changed (ISO 8601). */
+  modified: string | null;
+  replyTo: string | null;
+  state: string | null;
+  /** False when the file locks it. */
+  editable: boolean;
+}
+
+/** An annotation to add. */
+export interface NewAnnotation {
+  kind: AnnotationKind;
+  /** Where notes, text boxes, rectangles, ellipses and stamps go. */
+  rect: Rect | null;
+  color: Color;
+  opacity: number;
+  contents: string;
+  author: string | null;
+  replyTo: string | null;
+  state: string | null;
+}
+
+/** Changes to an annotation; properties left out stay as they are. */
+export interface AnnotationChanges {
+  color?: Color;
+  opacity?: number;
+  contents?: string;
+  author?: string;
+  kind?: AnnotationKind;
+  rect?: Rect;
+  /** Moves it, keeping its look. */
+  offset?: Point;
+}
+
+/** One change to a document's annotations. */
+export type AnnotationEdit =
+  | { type: "add"; page: number; annotation: NewAnnotation; imagePath?: string }
+  | { type: "update"; page: number; id: string; changes: AnnotationChanges }
+  | { type: "delete"; page: number; id: string };
+
+/** An annotation with its replies. */
+export interface Comment {
+  annotation: Annotation;
+  /** The text it marks. */
+  quote: string;
+  replies: Annotation[];
+  /** "Accepted", "Rejected", "Completed", "Cancelled" or null. */
+  status: string | null;
+}
+
+const NO_CHANGES: RawChanges = {
+  color: null,
+  opacity: null,
+  contents: null,
+  author: null,
+  kind: null,
+  rect: null,
+  offset: null,
+};
+
+function finitePoint({ x, y }: RawPoint): Point {
+  return { x: x ?? 0, y: y ?? 0 };
+}
+
+/** A kind with every number present (floats that weren't finite arrive as null). */
+function toKind(kind: RawKind): AnnotationKind {
+  switch (kind.type) {
+    case "markup":
+      return {
+        ...kind,
+        rects: kind.rects.map(finiteRect).filter((r): r is Rect => r !== null),
+      };
+    case "note":
+    case "stamp":
+    case "other":
+      return kind;
+    case "freeText":
+      return { ...kind, fontSize: kind.fontSize ?? 12, width: kind.width ?? 0 };
+    case "ink":
+      return {
+        ...kind,
+        strokes: kind.strokes.map((s) => s.map(finitePoint)),
+        width: kind.width ?? 1,
+      };
+    case "square":
+    case "circle":
+      return { ...kind, width: kind.width ?? 1 };
+    case "line":
+      return {
+        ...kind,
+        start: finitePoint(kind.start),
+        end: finitePoint(kind.end),
+        width: kind.width ?? 1,
+      };
+    case "polygon":
+    case "polyLine":
+      return { ...kind, points: kind.points.map(finitePoint), width: kind.width ?? 1 };
+  }
+}
+
+function toAnnotation(raw: RawAnnotation): Annotation | null {
+  const rect = finiteRect(raw.rect);
+  return rect && { ...raw, rect, kind: toKind(raw.kind), opacity: raw.opacity ?? 1 };
 }
 
 /** A page's display size in points. */
@@ -231,61 +394,87 @@ export async function getPageLinks(docId: number, page: number): Promise<PageLin
   return links;
 }
 
-/** Highlighted, underlined or struck-out text. */
-export interface MarkupAnnotation {
-  id: string;
-  page: number;
-  style: MarkupStyle;
-  /** The marked areas, one per line, in display points. */
-  rects: Rect[];
-  color: Color | null;
-  contents: string;
-  /** False when the file locks the annotation. */
-  editable: boolean;
-}
-
-/** The text markup on one page. Throws {@link IpcError} on failure. */
-export async function getMarkup(docId: number, page: number): Promise<MarkupAnnotation[]> {
+/** Loads the annotations of one page (without replies). Throws {@link IpcError} on failure. */
+export async function getAnnotations(docId: number, page: number): Promise<Annotation[]> {
   const raw = unwrap(await commands.getAnnotations(docId, page));
-  const items: MarkupAnnotation[] = [];
-  for (const { kind, ...annotation } of raw) {
-    if (kind.type !== "markup") continue;
-    const rects = kind.rects.map(finiteRect).filter((r): r is Rect => r !== null);
-    const { id, color, contents, editable } = annotation;
-    items.push({ id, page, style: kind.style, rects, color, contents, editable });
-  }
-  return items;
+  return raw.map(toAnnotation).filter((a): a is Annotation => a !== null && a.replyTo === null);
 }
 
-/** Marks text on a page. Throws {@link IpcError} on failure. */
-export async function addMarkup(
+/** Adds, changes and deletes annotations: all as one step for undo, or none of them. */
+export async function editAnnotations(
   docId: number,
-  page: number,
-  markup: { style: MarkupStyle; rects: Rect[]; color: Color },
+  edits: AnnotationEdit[],
 ): Promise<EditOutcome> {
   return unwrap(
-    await commands.addMarkup(docId, page, { ...markup, opacity: 1, contents: "", author: null }),
+    await commands.editAnnotations(
+      docId,
+      edits.map((edit) => {
+        if (edit.type === "add") return { ...edit, imagePath: edit.imagePath ?? null };
+        if (edit.type === "delete") return edit;
+        return { ...edit, changes: { ...NO_CHANGES, ...edit.changes } };
+      }),
+    ),
   );
 }
 
-/** Changes an annotation; properties left out stay as they are. */
-export async function updateAnnotation(
-  docId: number,
-  page: number,
-  id: string,
-  changes: Partial<AnnotationChanges>,
-): Promise<EditOutcome> {
-  const all = { color: null, opacity: null, contents: null, ...changes };
-  return unwrap(await commands.updateAnnotation(docId, page, id, all));
+/** Every comment in a document, by page and position. */
+export async function getComments(docId: number): Promise<Comment[]> {
+  const comments: Comment[] = [];
+  for (const { annotation, replies, ...rest } of unwrap(await commands.getComments(docId))) {
+    const own = toAnnotation(annotation);
+    if (!own) continue;
+    const answers = replies.map(toAnnotation).filter((r): r is Annotation => r !== null);
+    comments.push({ ...rest, annotation: own, replies: answers });
+  }
+  return comments;
 }
 
-/** Deletes an annotation. */
-export async function deleteAnnotation(
+/** The text under some areas of a page. */
+export async function getTextUnder(docId: number, page: number, rects: Rect[]): Promise<string> {
+  return unwrap(await commands.getTextUnder(docId, page, rects));
+}
+
+/** The size in pixels of a picture that can be used as a stamp. */
+export async function getPictureSize(path: string): Promise<{ width: number; height: number }> {
+  return unwrap(await commands.getPictureSize(path));
+}
+
+/** Writes the document's comments to a file. */
+export async function exportComments(
   docId: number,
-  page: number,
-  id: string,
-): Promise<EditOutcome> {
-  return unwrap(await commands.deleteAnnotation(docId, page, id));
+  path: string,
+  format: CommentFormat,
+): Promise<void> {
+  unwrap(await commands.exportComments(docId, path, format));
+}
+
+/** Adds the comments of an XFDF file; ones the document already has are skipped. */
+export async function importComments(docId: number, path: string): Promise<EditOutcome> {
+  return unwrap(await commands.importComments(docId, path));
+}
+
+/** Saves a document as a new file. Resolves to its new path, name and state. */
+export async function saveDocumentAs(
+  docId: number,
+  path: string,
+): Promise<{ path: string; fileName: string; status: EditStatus }> {
+  const { document, status } = unwrap(await commands.saveDocumentAs(docId, path));
+  return { path: document.path, fileName: document.fileName, status };
+}
+
+/** Documents with changes that were never saved because Lumora ended unexpectedly. */
+export async function listRecoverable(): Promise<RecoverableDocument[]> {
+  return unwrap(await commands.listRecoverable());
+}
+
+/** Puts recovered changes back into their document, which must be open. */
+export async function recoverChanges(id: string, docId: number): Promise<EditStatus> {
+  return unwrap(await commands.recoverChanges(id, docId));
+}
+
+/** Deletes recovered changes. */
+export async function discardRecoverable(id: string): Promise<void> {
+  unwrap(await commands.discardRecoverable(id));
 }
 
 /** Undoes the last change to a document. */

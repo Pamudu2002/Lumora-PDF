@@ -1,7 +1,9 @@
-import { PanelLeft, Printer, Redo2, Search, Settings, Undo2, X } from "lucide-react";
+import { ChevronDown, PanelLeft, Printer, Redo2, Search, Settings, Undo2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
+import { Menu, MenuItem } from "@/components/ui/Menu";
+import { saveChanges, saveChangesAs } from "@/features/annotate/saveChanges";
 import { cn } from "@/lib/cn";
 import type { OpenDocument } from "@/lib/ipc";
 import { useAnnotateStore } from "@/stores/annotate";
@@ -33,7 +35,6 @@ export function MainToolbar({ doc }: MainToolbarProps) {
   const saving = useDocumentsStore((s) => s.saving[doc.id] ?? false);
   const undo = useDocumentsStore((s) => s.undo);
   const redo = useDocumentsStore((s) => s.redo);
-  const save = useDocumentsStore((s) => s.save);
   const title = doc.info.title ?? doc.fileName;
 
   return (
@@ -123,12 +124,30 @@ export function MainToolbar({ doc }: MainToolbarProps) {
         />
         <Button
           variant="primary"
-          className="ml-1"
+          className="ml-1 rounded-r-none"
           disabled={!dirty || saving}
-          onClick={() => void save(doc.id)}
+          onClick={() => void saveChanges(doc.id)}
         >
           {saving ? t("edit.saving") : t("edit.save")}
         </Button>
+        <Menu
+          align="end"
+          trigger={
+            <Button
+              variant="primary"
+              aria-label={t("edit.moreSaving")}
+              title={t("edit.moreSaving")}
+              className="-ml-[3px] rounded-l-none border-l-on-brand/40 px-1.5"
+              disabled={saving}
+            >
+              <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
+            </Button>
+          }
+        >
+          <MenuItem shortcut="Ctrl+Shift+S" onSelect={() => void saveChangesAs(doc.id)}>
+            {t("edit.saveAs")}
+          </MenuItem>
+        </Menu>
       </div>
     </nav>
   );

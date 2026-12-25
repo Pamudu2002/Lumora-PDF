@@ -3,11 +3,11 @@ export function focusDocumentView(docId: number): void {
   document.querySelector<HTMLElement>(`[data-document-view="${docId}"]`)?.focus();
 }
 
-/** Widgets that take letters or Delete: fields, and menus, lists and trees with type-ahead. */
+/** Widgets that take letters or Delete: text fields, and menus, lists and trees with type-ahead. */
 const TYPING_WIDGETS =
-  'input, textarea, select, [role="menu"], [role="menubar"], [role="listbox"], [role="dialog"], [role="alertdialog"], [role="tree"]';
+  'input:not([type="range"]), textarea, select, [role="menu"], [role="menubar"], [role="listbox"], [role="dialog"], [role="alertdialog"], [role="tree"]';
 /** Widgets that only take arrow keys, Home and End. */
-const ARROW_WIDGETS = '[role="tablist"], [role="slider"], [role="radiogroup"]';
+const ARROW_WIDGETS = '[role="tablist"], [role="slider"], [role="radiogroup"], input[type="range"]';
 
 function isInside(target: EventTarget | null, widgets: string): boolean {
   if (!(target instanceof HTMLElement)) return false;
