@@ -78,6 +78,20 @@ export const commands = {
 	saveCompressed: (docId: number, target: string) => typedError<null, AppError>(__TAURI_INVOKE("save_compressed", { docId, target })),
 	/**  Deletes the smaller copy. */
 	discardCompressed: (docId: number) => typedError<null, AppError>(__TAURI_INVOKE("discard_compressed", { docId })),
+	/**  The document's form. */
+	getForm: (docId: number) => typedError<Form, AppError>(__TAURI_INVOKE("get_form", { docId })),
+	/**  Changes the form, as one step for undo. The outcome lists the widgets that changed. */
+	editForm: (docId: number, edit: FormEdit) => typedError<EditOutcome, AppError>(__TAURI_INVOKE("edit_form", { docId, edit })),
+	/**  Writes the values of the form to a file the user picked. */
+	exportFormData: (docId: number, path: string, format: FormDataFormat) => typedError<null, AppError>(__TAURI_INVOKE("export_form_data", { docId, path, format })),
+	/**  Fills in the form with the values of an FDF, XFDF, JSON or CSV file. */
+	importFormData: (docId: number, path: string) => typedError<EditOutcome, AppError>(__TAURI_INVOKE("import_form_data", { docId, path })),
+	/**  Looks into a CSV file with values for a form. */
+	inspectFormTable: (path: string) => typedError<TableSummary, AppError>(__TAURI_INVOKE("inspect_form_table", { path })),
+	/**  Makes a filled copy of the document for each line of a CSV file. Returns the new files. */
+	fillFromTable: (jobId: number, docId: number, copies: TableCopies) => typedError<string[], AppError>(__TAURI_INVOKE("fill_from_table", { jobId, docId, copies })),
+	/**  Suggests fields for places in the document that look like ones. Changes nothing. */
+	detectFormFields: (jobId: number, docId: number) => typedError<NewField[], AppError>(__TAURI_INVOKE("detect_form_fields", { jobId, docId })),
 	/**  The documents with changes left behind by an earlier session. */
 	listRecoverable: () => typedError<RecoverableDocument[], AppError>(__TAURI_INVOKE("list_recoverable")),
 	/**  Puts left-behind changes back into their document, which was just opened as `doc_id`. */
@@ -468,6 +482,8 @@ export type EngineErrorKind =
 "pageOutOfRange" | 
 /**  See [`EngineError::InvalidRequest`]. */
 "invalidRequest" | 
+/**  See [`EngineError::InvalidValue`]. */
+"invalidValue" | 
 /**  See [`EngineError::Render`]. */
 "render" | 
 /**  See [`EngineError::NotEditable`]. */
@@ -482,6 +498,136 @@ export type EngineErrorKind =
 "workerStopped" | 
 /**  See [`EngineError::Internal`]. */
 "internal";
+
+/**  Changes to a field; `None` leaves a property as it is. */
+export type FieldChanges = {
+	/**  New name, without the names of the groups it is in. */
+	name: string | null,
+	/**  New name for people; empty for none. */
+	label: string | null,
+	/**  New settings. Must be the same kind of field. */
+	kind: FieldKind | null,
+	/**  New default value. */
+	default: string[] | null,
+	/**  Whether it must be filled in. */
+	required: boolean | null,
+	/**  Whether it can't be filled in. */
+	readOnly: boolean | null,
+	/**  New format. */
+	format: FieldFormat | null,
+	/**  New look. */
+	style: FieldStyle | null,
+};
+
+/**  How a text field's value is checked and shown. */
+export type FieldFormat = 
+/**  As typed. */
+{ type: "plain" } | 
+/**  A number, or an amount of money. */
+{ type: "number"; 
+/**  Digits after the decimal separator. */
+decimals: number; 
+/**  How digits are separated. */
+separators: Separators; 
+/**  How negative numbers look. */
+negative: Negative; 
+/**  Text next to the number, e.g. "$". */
+currency: string; 
+/**  True when that text comes first. */
+currencyFirst: boolean } | 
+/**  A share, shown as a percentage: 0.25 is shown as 25%. */
+{ type: "percent"; 
+/**  Digits after the decimal separator. */
+decimals: number; 
+/**  How digits are separated. */
+separators: Separators } | 
+/**  A date or time. */
+{ type: "date"; 
+/**  How it is written, e.g. "dd/mm/yyyy" or "HH:MM". */
+pattern: string } | 
+/**  Digits and letters in fixed places: 9 is a digit, A a letter, O either and X anything. */
+{ type: "mask"; 
+/**  The places, e.g. "(999) 999-9999". */
+pattern: string };
+
+/**  What kind of field it is. */
+export type FieldKind = 
+/**  Text to type in. */
+{ type: "text"; 
+/**  True for several lines. */
+multiline: boolean; 
+/**  True when the text is hidden while typing. */
+password: boolean; 
+/**  True when each character gets a box of its own. */
+comb: boolean; 
+/**  Most characters it takes. */
+maxLength: number | null } | 
+/**  A checkbox. */
+{ type: "checkBox" } | 
+/**  Round buttons of which one can be on. */
+{ type: "radio" } | 
+/**  A list that opens. */
+{ type: "dropdown"; 
+/**  The choices. */
+options: FieldOption[]; 
+/**  True when other text can be typed too. */
+editable: boolean } | 
+/**  A list that is always open. */
+{ type: "list"; 
+/**  The choices. */
+options: FieldOption[]; 
+/**  True when several can be selected. */
+multiple: boolean } | 
+/**  A button that does something. Lumora doesn't run it. */
+{ type: "button" } | 
+/**  A place for a digital signature. */
+{ type: "signature" };
+
+/**  A choice in a list. */
+export type FieldOption = {
+	/**  The value that is saved. */
+	value: string,
+	/**  The text that is shown. */
+	label: string,
+};
+
+/**  How a field looks. */
+export type FieldStyle = {
+	/**  Typeface. */
+	font: TextFont,
+	/**  Text size in points; 0 fits the text to the field. */
+	fontSize: number | null,
+	/**  Line alignment. */
+	align: TextAlign,
+	/**  Text color. */
+	color: Color,
+	/**  Border color, if it has a border. */
+	border: Color | null,
+	/**  Background color, if it has one. */
+	fill: Color | null,
+};
+
+/**  A value for a field. */
+export type FieldValue = {
+	/**  The field's id. */
+	id: string,
+	/**  The value, as in [`FormField::value`]. */
+	value: string[],
+};
+
+/**  A place where a field is shown. */
+export type FieldWidget = {
+	/**  Identifies the place in this document. */
+	id: string,
+	/**  The page. */
+	page: number,
+	/**  Where on the page. */
+	rect: Rect,
+	/**  Its turn when moving through the document with the Tab key, from 0. */
+	order: number,
+	/**  For checkboxes and radio buttons: the value that turns this one on. */
+	state: string | null,
+};
 
 /**  What a file that can be merged or inserted holds. */
 export type FileSummary = {
@@ -499,6 +645,103 @@ export type FontInfo = {
 	name: string,
 	/**  True when the font is embedded in the file. */
 	embedded: boolean,
+};
+
+/**  The form of a document. */
+export type Form = {
+	/**  Its fields, in the order of the file. */
+	fields: FormField[],
+	/**  True when some fields need JavaScript that Lumora doesn't run. */
+	needsScripts: boolean,
+	/**
+	 *  True when the document is only a placeholder for a form in Adobe's XFA format, which
+	 *  can't be shown.
+	 */
+	xfaOnly: boolean,
+};
+
+/**  File formats for form data. */
+export type FormDataFormat = 
+/**  Forms Data Format, a relative of PDF. */
+"fdf" | 
+/**  Its XML version. */
+"xfdf" | 
+/**  An object with a value for each field. */
+"json" | 
+/**  A row of names and a row of values. */
+"csv";
+
+/**  One change to a document's form. */
+export type FormEdit = 
+/**  Fills in fields. Fails with `invalidValue` when a value doesn't fit its field. */
+{ type: "fill"; 
+/**  The values. */
+values: FieldValue[] } | 
+/**  Puts back default values: of these fields, or of all when null. */
+{ type: "reset"; 
+/**  The fields. */
+fields: string[] | null } | 
+/**  Empties these fields, or all when null. */
+{ type: "clear"; 
+/**  The fields. */
+fields: string[] | null } | 
+/**  Adds fields. */
+{ type: "add"; 
+/**  The fields. */
+fields: NewField[] } | 
+/**  Changes a field. */
+{ type: "update"; 
+/**  Its id. */
+id: string; 
+/**  What to change. */
+changes: FieldChanges } | 
+/**  Changes the value that turns on a radio button or checkbox. */
+{ type: "setState"; 
+/**  The widget. */
+widget: string; 
+/**  The value. */
+state: string } | 
+/**  Moves and resizes widgets. */
+{ type: "place"; 
+/**  Where they go. */
+places: WidgetPlace[] } | 
+/**  Removes widgets, and fields that have none left. */
+{ type: "delete"; 
+/**  The widgets. */
+widgets: string[] } | 
+/**  Turns fields into page contents: these, or all but signatures when null. */
+{ type: "flatten"; 
+/**  The fields. */
+fields: string[] | null };
+
+/**  A form field. One field can be shown in several places. */
+export type FormField = {
+	/**  Identifies the field in this document. */
+	id: string,
+	/**  Its full name, with the names of the groups it is in before dots. */
+	name: string,
+	/**  What to call it for people, if the file says so. */
+	label: string | null,
+	/**  Its type and type-specific settings. */
+	kind: FieldKind,
+	/**  The text, the option that is on, or the selected options. Empty when nothing is filled in. */
+	value: string[],
+	/**  The value it goes back to when the form is reset. */
+	default: string[],
+	/**  True when it must be filled in. */
+	required: boolean,
+	/**  True when it can't be filled in. */
+	readOnly: boolean,
+	/**  How its value is checked and shown. */
+	format: FieldFormat,
+	/**  The smallest and largest number it accepts. */
+	range: [number | null, number | null] | null,
+	/**  True when Lumora works out its value from other fields. */
+	calculated: boolean,
+	/**  How it looks. */
+	style: FieldStyle,
+	/**  The places it is shown at. */
+	widgets: FieldWidget[],
 };
 
 /**  How far a job is. */
@@ -589,6 +832,17 @@ path: string;
 /**  Its password, if it needs one. */
 password: string | null };
 
+/**  How negative numbers look. */
+export type Negative = 
+/**  With a minus sign. */
+"minus" | 
+/**  Red, without a sign. */
+"red" | 
+/**  In parentheses. */
+"parentheses" | 
+/**  Red and in parentheses. */
+"redParentheses";
+
 /**  An annotation to add to a page. */
 export type NewAnnotation = {
 	/**  What to add. */
@@ -610,6 +864,27 @@ export type NewAnnotation = {
 	replyTo: string | null,
 	/**  For a reply: the review state it sets, e.g. "Accepted". */
 	state: string | null,
+};
+
+/**  A field to add. */
+export type NewField = {
+	/**  The page. */
+	page: number,
+	/**  Where on the page. */
+	rect: Rect,
+	/**
+	 *  Its name. A radio button with the name of an existing group joins it; other names that
+	 *  are taken get a number.
+	 */
+	name: string,
+	/**  What to call it for people. */
+	label: string | null,
+	/**  What to add. Buttons and signatures can't be added. */
+	kind: FieldKind,
+	/**  For a radio button: the value that turns it on. */
+	state: string | null,
+	/**  How it looks. */
+	style: FieldStyle,
 };
 
 /**  Sent when another launch of Lumora asks the running window to open files. */
@@ -876,6 +1151,19 @@ export type SearchProgressEvent = {
 	progress: SearchProgress,
 };
 
+/**  How the digits of a number are separated. */
+export type Separators = 
+/**  1,234.56 */
+"commaPoint" | 
+/**  1234.56 */
+"point" | 
+/**  1.234,56 */
+"pointComma" | 
+/**  1234,56 */
+"comma" | 
+/**  1'234.56 */
+"apostrophePoint";
+
 /**  How to divide a document. */
 export type SplitBy = 
 /**  Every so many pages. */
@@ -905,6 +1193,28 @@ export type SplitGroup = {
 	title: string | null,
 };
 
+/**  Filled copies to make from a table. */
+export type TableCopies = {
+	/**  The CSV file with the values. */
+	table: string,
+	/**  Where the copies go. */
+	folder: string,
+	/**  What to call them, with a number after it. */
+	name: string,
+	/**  The column with their names, if there is one. */
+	nameColumn: number | null,
+};
+
+/**  What a table with values holds. */
+export type TableSummary = {
+	/**  The names in its first line. */
+	columns: string[],
+	/**  The first few lines of values. */
+	sample: string[][],
+	/**  How many lines of values there are. */
+	rowCount: number,
+};
+
 /**  How the lines of a text box are aligned. */
 export type TextAlign = 
 /**  To the left edge. */
@@ -928,6 +1238,14 @@ export type TextRun = {
 	/**  The characters, in reading order. */
 	text: string,
 	/**  Where the run is drawn. */
+	rect: Rect,
+};
+
+/**  A new place for a widget. */
+export type WidgetPlace = {
+	/**  The widget's id. */
+	id: string,
+	/**  Where it goes on its page. */
 	rect: Rect,
 };
 

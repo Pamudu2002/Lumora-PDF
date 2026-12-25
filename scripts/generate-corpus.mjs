@@ -10,6 +10,7 @@ import { mkdirSync, writeFileSync, createWriteStream } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
+import { application, flat, invoice } from "./corpus-forms.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = join(root, "tests", "corpus", "generated");
@@ -227,6 +228,9 @@ write(outDir, "mixed-page-sizes.pdf", mixedSizes());
 write(outDir, "scanned-image-only.pdf", scanned(3));
 write(outDir, "huge-mediabox.pdf", hugeMediaBox());
 write(outDir, "zero-pages.pdf", zeroPages());
+write(outDir, "application-form.pdf", application(PdfBuilder));
+write(outDir, "invoice-form.pdf", invoice(PdfBuilder));
+write(outDir, "flat-form.pdf", flat(PdfBuilder));
 
 if (process.argv.includes("--large")) {
   // 500 text pages, for the Phase 1 performance checks (first page, scrolling, search).

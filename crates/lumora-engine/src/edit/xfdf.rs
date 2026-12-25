@@ -2,6 +2,7 @@
 //!
 //! Positions in XFDF are in PDF page space, unlike everywhere else in the engine.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -13,6 +14,7 @@ use quick_xml::events::{BytesStart, Event};
 use super::geometry::{PageGeometry, PagePoint};
 use super::ops::invalid;
 use super::read::parse_id;
+use super::store::ObjectStore;
 use super::{EditState, ObjectPatch};
 use crate::annotation::{
     Annotation, AnnotationKind, Color, LineEnding, MarkupStyle, NewAnnotation, Point, TextAlign,
@@ -67,12 +69,19 @@ impl Element {
 }
 
 /// Removes characters XML can't hold.
-fn xml_text(text: &str) -> String {
+pub(super) fn xml_text(text: &str) -> String {
     text.chars()
         .filter(|c| {
             matches!(c, '\n' | '\t') || (*c >= ' ' && !matches!(c, '\u{fffe}' | '\u{ffff}'))
         })
         .collect()
+}
+
+/// The text of an entity. Unknown ones are dropped; nothing is ever loaded from outside.
+pub(super) fn entity(name: &str) -> String {
+    quick_xml::escape::unescape(&format!("&{name};"))
+        .map(Cow::into_owned)
+        .unwrap_or_default()
 }
 
 impl EditState {
@@ -551,11 +560,7 @@ fn parse(xfdf: &str) -> Result<Vec<Item>, EngineError> {
             Event::Text(t) => text.push_str(&t.xml10_content()),
             Event::CData(t) => text.push_str(&t.xml10_content()),
             Event::GeneralRef(r) => {
-                let whole = format!("&{};", &*r);
-                // Unknown entities are dropped; nothing is ever loaded from outside.
-                if let Ok(value) = quick_xml::escape::unescape(&whole) {
-                    text.push_str(&value);
-                }
+                text.push_str(&entity(&r));
             }
             Event::End(_) => {
                 let name = open.pop().unwrap_or_default();

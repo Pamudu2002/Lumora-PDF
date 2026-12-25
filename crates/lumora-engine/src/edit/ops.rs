@@ -126,6 +126,7 @@ impl EditState {
                     undo,
                 });
             }
+            EngineOp::Form(op) => return self.apply_form(op).map(annotated),
             EngineOp::Batch(ops) => {
                 // Annotations are placed using the page sizes PDFium reports, which are only known
                 // again after the whole step.

@@ -439,6 +439,33 @@
       "expect": "open",
       "pages": 0,
       "notes": "Valid file with no pages."
+    },
+    {
+      "file": "generated/application-form.pdf",
+      "category": "forms",
+      "source": "generated",
+      "license": "CC0-1.0",
+      "expect": "open",
+      "pages": 2,
+      "notes": "Every kind of field, groups, formats and a turned page; asks viewers to draw the fields."
+    },
+    {
+      "file": "generated/invoice-form.pdf",
+      "category": "forms",
+      "source": "generated",
+      "license": "CC0-1.0",
+      "expect": "open",
+      "pages": 1,
+      "notes": "Number formats and totals with Acrobat's standard scripts."
+    },
+    {
+      "file": "generated/flat-form.pdf",
+      "category": "forms",
+      "source": "generated",
+      "license": "CC0-1.0",
+      "expect": "open",
+      "pages": 1,
+      "notes": "A form without fields: boxes, lines, underscores and a table."
     }
   ]
 }

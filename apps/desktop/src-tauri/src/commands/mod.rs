@@ -4,6 +4,7 @@ pub mod content;
 pub mod documents;
 pub mod editing;
 pub mod files;
+pub mod forms;
 pub mod links;
 pub mod os_files;
 pub mod pages;

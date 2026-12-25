@@ -13,10 +13,11 @@ use pdfium_render::prelude::{
 use super::appended::AppendedFile;
 use super::extract::Upright;
 use super::save::TempFile;
-use super::{PdfiumLibrary, extract};
+use super::{PdfiumLibrary, extract, shapes};
 use crate::content::{
     DocProperties, OutlineItem, PageLink, PageText, Rect, SearchHit, SearchOptions,
 };
+use crate::edit::Shapes;
 use crate::error::EngineError;
 use crate::types::{
     DocId, DocInfo, MAX_PAGE_IMAGE_PX, MAX_TILE_SIZE, OpenOptions, PageIndex, PageSize, RgbaImage,
@@ -397,6 +398,14 @@ impl<'p> Worker<'p> {
         let shown = open.cached_page()?;
         let upright = Upright::of(shown, || open.load_page(page))?;
         extract::page_text(shown, upright.as_ref(), size)
+    }
+
+    /// The lines and boxes drawn on a page.
+    pub(super) fn shapes(&mut self, doc: DocId, page: PageIndex) -> Result<Shapes, EngineError> {
+        let open = self.doc_mut(doc)?;
+        let size = open.check_page(page)?;
+        // Like search, this visits every page once.
+        Ok(shapes::shapes(&open.load_page(page)?, size))
     }
 
     /// The text inside some areas, given in page space as `[x0, y0, x1, y1]`.

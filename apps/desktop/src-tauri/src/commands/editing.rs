@@ -30,7 +30,7 @@ pub struct EditOutcome {
     pub status: EditStatus,
 }
 
-async fn edit(
+pub(super) async fn edit(
     state: State<'_, AppState>,
     doc_id: DocId,
     op: EngineOp,

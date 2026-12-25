@@ -1,11 +1,11 @@
 //! Turns annotation dictionaries into [`Annotation`]s. Everything here is untrusted: missing or
 //! broken values fall back to defaults and never fail the whole page.
 
-use lopdf::{Dictionary, Object, ObjectId, decode_text_string};
+use lopdf::{Dictionary, Object, ObjectId};
 
 use super::EditState;
 use super::geometry::{PageGeometry, PagePoint};
-use super::store::ObjectStore;
+use super::store::{ObjectStore, lossy};
 use crate::annotation::{
     Annotation, AnnotationKind, Color, LineEnding, MarkupStyle, Point, TextAlign, TextFont,
 };
@@ -14,12 +14,8 @@ use crate::types::PageIndex;
 
 /// Annotations read per page.
 const MAX_ANNOTATIONS_PER_PAGE: usize = 5_000;
-/// Numbers read from one array (points, quads).
-const MAX_NUMBERS: usize = 200_000;
 /// Strokes read from one ink annotation.
 const MAX_STROKES: usize = 10_000;
-/// Characters kept from one comment.
-const MAX_TEXT: usize = 65_536;
 /// Annotation flags: Invisible-if-unknown is ignored; these stop editing.
 const FLAG_READ_ONLY: i64 = 1 << 6;
 const FLAG_LOCKED: i64 = 1 << 7;
@@ -220,74 +216,6 @@ impl EditState {
         parse_default_look(&self.text(dict, b"DA").unwrap_or_default())
     }
 
-    pub(super) fn number(&self, dict: &Dictionary, key: &[u8]) -> Option<f64> {
-        self.resolve(dict.get(key).ok()?).as_float_f64().ok()
-    }
-
-    pub(super) fn name(&self, dict: &Dictionary, key: &[u8]) -> Option<String> {
-        self.resolve(dict.get(key).ok()?).as_name().ok().map(lossy)
-    }
-
-    /// A text string with control characters (other than line breaks) removed.
-    pub(super) fn text(&self, dict: &Dictionary, key: &[u8]) -> Option<String> {
-        let raw = decode_text_string(self.resolve(dict.get(key).ok()?)).ok()?;
-        Some(
-            raw.replace("\r\n", "\n")
-                .replace('\r', "\n")
-                .chars()
-                .filter(|c| *c == '\n' || !c.is_control())
-                .take(MAX_TEXT)
-                .collect(),
-        )
-    }
-
-    /// The number pairs of an array entry.
-    pub(super) fn points(&self, dict: &Dictionary, key: &[u8]) -> Vec<PagePoint> {
-        dict.get(key)
-            .map(|o| self.pairs(self.resolve(o)))
-            .unwrap_or_default()
-    }
-
-    pub(super) fn pairs(&self, array: &Object) -> Vec<PagePoint> {
-        let Ok(items) = array.as_array() else {
-            return Vec::new();
-        };
-        let number = |o: &Object| self.resolve(o).as_float_f64().unwrap_or(f64::NAN);
-        items
-            .iter()
-            .take(MAX_NUMBERS)
-            .map(number)
-            .collect::<Vec<_>>()
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|p| (p[0], p[1]))
-            .collect()
-    }
-
-    /// A color array: gray, RGB or CMYK.
-    pub(super) fn color(&self, dict: &Dictionary, key: &[u8]) -> Option<Color> {
-        let parts: Vec<f64> = self
-            .array(dict, key)
-            .iter()
-            .take(5)
-            .map(|o| {
-                self.resolve(o)
-                    .as_float_f64()
-                    .unwrap_or(0.0)
-                    .clamp(0.0, 1.0)
-            })
-            .collect();
-        let rgb = match parts[..] {
-            [gray] => [gray; 3],
-            [r, g, b] => [r, g, b],
-            [c, m, y, k] => [c, m, y].map(|v| (1.0 - v) * (1.0 - k)),
-            _ => return None,
-        };
-        let [r, g, b] = rgb.map(|v| (v * 255.0).round() as u8);
-        Some(Color { r, g, b })
-    }
-
     /// Line width from /BS or the older /Border; PDF's default is 1.
     fn border_width(&self, dict: &Dictionary) -> f32 {
         let style = dict
@@ -302,10 +230,6 @@ impl EditState {
         };
         style.or_else(border).unwrap_or(1.0).clamp(0.0, 1000.0) as f32
     }
-}
-
-fn lossy(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
 }
 
 /// What a default appearance string such as "0 g /Helv 12 Tf" says.

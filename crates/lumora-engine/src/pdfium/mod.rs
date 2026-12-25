@@ -3,6 +3,7 @@
 mod appended;
 mod extract;
 mod save;
+mod shapes;
 mod worker;
 
 use std::collections::HashMap;
@@ -18,11 +19,12 @@ use crate::content::{
     DocProperties, OutlineItem, PageLink, PageText, Rect, SearchHit, SearchOptions,
 };
 use crate::edit::{
-    Assembly, EditState, ObjectPatch, Source, compress, io_error, parse_unlocked, plan,
-    write_document,
+    Assembly, EditState, ObjectPatch, Source, compress, detect_fields, io_error, number_names,
+    parse_unlocked, plan, write_document, write_form_data,
 };
 use crate::engine::{Applied, PdfEngine, StillNeeded, UnsavedChanges};
 use crate::error::EngineError;
+use crate::form::{FilledCopy, Form, FormDataFormat, FormOp, NewField};
 use crate::pages::{
     CompressPreset, Compressed, Part, PartSource, Piece, Progress, SplitBy, SplitGroup,
 };
@@ -65,6 +67,14 @@ struct DocFile {
     password: Option<String>,
     /// Parsed on first use.
     edit: Option<EditState>,
+}
+
+impl DocFile {
+    fn name(&self) -> String {
+        let name = self.path.file_name();
+        name.map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -395,12 +405,78 @@ impl PdfEngine for PdfiumEngine {
     fn export_xfdf(&self, doc: DocId) -> Result<String, EngineError> {
         let file = self.file(doc)?;
         let mut file = lock(&file);
-        let name = file
-            .path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let name = file.name();
         Ok(self.edit_state(doc, &mut file)?.export_xfdf(&name))
+    }
+
+    fn form(&self, doc: DocId) -> Result<Form, EngineError> {
+        let file = self.file(doc)?;
+        let mut file = lock(&file);
+        Ok(self.edit_state(doc, &mut file)?.form())
+    }
+
+    fn export_form(&self, doc: DocId, format: FormDataFormat) -> Result<Vec<u8>, EngineError> {
+        let file = self.file(doc)?;
+        let mut file = lock(&file);
+        let name = file.name();
+        write_form_data(&self.edit_state(doc, &mut file)?.form(), format, &name)
+    }
+
+    fn detect_fields(
+        &self,
+        doc: DocId,
+        progress: Progress<'_>,
+    ) -> Result<Vec<NewField>, EngineError> {
+        let form = self.form(doc)?;
+        let sizes = self.page_sizes(doc)?;
+        let total = sizes.len() as u32;
+        let mut fields = Vec::new();
+        for (page, size) in sizes.into_iter().enumerate() {
+            let page = page as PageIndex;
+            step(progress, page, total)?;
+            let mut shapes = self.call(Lane::Query, move |w| w.shapes(doc, page))?;
+            shapes.text = self.page_text(doc, page)?.runs;
+            let widgets = form.fields.iter().flat_map(|field| &field.widgets);
+            let taken: Vec<Rect> = widgets.filter(|w| w.page == page).map(|w| w.rect).collect();
+            fields.extend(detect_fields(page, size, &shapes, &taken));
+        }
+        number_names(&mut fields);
+        progress(total, total);
+        Ok(fields)
+    }
+
+    fn fill_copies(
+        &self,
+        doc: DocId,
+        copies: Vec<FilledCopy>,
+        progress: Progress<'_>,
+    ) -> Result<(), EngineError> {
+        let total = copies.len() as u32;
+        step(progress, 0, total)?;
+        let file = self.file(doc)?;
+        let page_count = self.page_sizes(doc)?.len();
+        // Works on a copy of the document as it is now, so it can be changed in the meantime.
+        let (original, password, mut state) = {
+            let mut file = lock(&file);
+            let original = std::fs::read(&file.path).map_err(io_error)?;
+            let state = self.edit_state(doc, &mut file)?;
+            state.check_unchanged_on_disk()?;
+            let state = state.snapshot();
+            (original, file.password.clone(), state)
+        };
+        for (done, copy) in copies.into_iter().enumerate() {
+            step(progress, done as u32, total)?;
+            let applied = state.apply(EngineOp::Form(FormOp::Import(copy.data)))?;
+            let tail = state.appended_bytes()?;
+            state.swap(applied.undo);
+            let write = |file: &mut std::fs::File| {
+                std::io::Write::write_all(file, &original)?;
+                std::io::Write::write_all(file, &tail)
+            };
+            self.write_new(write, page_count, password.clone(), &copy.target)?;
+        }
+        progress(total, total);
+        Ok(())
     }
 
     fn apply(&self, doc: DocId, op: EngineOp) -> Result<Applied, EngineError> {

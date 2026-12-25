@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::content::Rect;
+use crate::form::FormOp;
 use crate::pages::PageOp;
 use crate::types::PageIndex;
 
@@ -343,6 +344,8 @@ pub enum EngineOp {
     },
     /// Changes the pages themselves.
     Pages(PageOp),
+    /// Fills in or changes the form.
+    Form(FormOp),
     /// Several changes as one step. Either all of them happen or none.
     Batch(Vec<EngineOp>),
 }

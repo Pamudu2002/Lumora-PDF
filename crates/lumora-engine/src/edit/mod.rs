@@ -10,6 +10,7 @@ mod compress;
 mod copy;
 mod draft;
 mod draw;
+mod forms;
 mod geometry;
 mod incremental;
 mod metrics;
@@ -25,6 +26,8 @@ mod xfdf;
 pub(crate) use assemble::{Assembly, plan, write as write_document};
 pub(crate) use compress::compress;
 pub(crate) use copy::Source;
+pub use forms::{FormTable, parse_form_data, parse_form_table};
+pub(crate) use forms::{Shapes, detect as detect_fields, number_names, write_form_data};
 pub use stamp::picture_size;
 
 use std::collections::BTreeMap;
@@ -89,10 +92,12 @@ impl FileStamp {
 }
 
 /// A document's parsed objects and unsaved changes.
+#[derive(Clone)]
 pub(crate) struct EditState {
     path: PathBuf,
     stamp: FileStamp,
-    /// The file's objects. Stream data is dropped after parsing: only dictionaries are needed.
+    /// The file's objects. Stream data other than scripts is dropped after
+    /// parsing: only dictionaries are needed.
     base: BTreeMap<ObjectId, Object>,
     /// Objects changed since the last save. `Null` means removed.
     changed: BTreeMap<ObjectId, Object>,
@@ -228,8 +233,11 @@ impl EditState {
             .and_then(|v| u32::try_from(v).ok())
             .unwrap_or(0);
         let mut base = document.objects;
-        for object in base.values_mut() {
-            if let Object::Stream(stream) = object {
+        let scripts = forms::script_streams(&base);
+        for (id, object) in &mut base {
+            if let Object::Stream(stream) = object
+                && !scripts.contains(id)
+            {
                 stream.content = Vec::new();
             }
         }
@@ -257,6 +265,11 @@ impl EditState {
             state.read_only = Some("the page tree is damaged");
         }
         Ok(state)
+    }
+
+    /// The document as it is now, to change without changing this one.
+    pub(crate) fn snapshot(&self) -> Self {
+        self.clone()
     }
 
     /// Number of pages with the current changes.

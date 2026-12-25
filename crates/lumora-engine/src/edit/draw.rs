@@ -22,7 +22,7 @@ const FONT_SIZES: std::ops::RangeInclusive<f32> = 2.0..=400.0;
 /// Space between a text box's border and its text.
 pub(super) const TEXT_PADDING: f64 = 3.0;
 /// Line height per unit of text size.
-const LINE_HEIGHT: f64 = 1.2;
+pub(super) const LINE_HEIGHT: f64 = 1.2;
 /// Control point distance that makes four Bézier curves a circle.
 const ARC: f64 = 0.552_284_75;
 
@@ -51,7 +51,7 @@ fn invalid(what: &str) -> EngineError {
 }
 
 /// A color's channels from 0 to 1.
-fn channels(color: Color) -> [f64; 3] {
+pub(super) fn channels(color: Color) -> [f64; 3] {
     [color.r, color.g, color.b].map(|c| f64::from(c) / 255.0)
 }
 
@@ -60,7 +60,7 @@ pub(super) fn color_array(color: Color) -> Object {
 }
 
 /// Sets a color with `operator` ("rg" fills, "RG" strokes).
-fn paint(ops: &mut String, color: Color, operator: &str) {
+pub(super) fn paint(ops: &mut String, color: Color, operator: &str) {
     let [r, g, b] = channels(color);
     // Writing to a String can't fail.
     let _ = writeln!(ops, "{r:.4} {g:.4} {b:.4} {operator}");
@@ -334,7 +334,7 @@ fn boxed(round: bool, rect: [f64; 4], width: f64, paints: Paints, opacity: f32) 
     }
 }
 
-fn ellipse(ops: &mut String, (cx, cy): PagePoint, rx: f64, ry: f64) {
+pub(super) fn ellipse(ops: &mut String, (cx, cy): PagePoint, rx: f64, ry: f64) {
     let (kx, ky) = (rx * ARC, ry * ARC);
     at(ops, (cx + rx, cy), "m");
     curve(ops, (cx + rx, cy + ky), (cx + kx, cy + ry), (cx, cy + ry));
@@ -660,7 +660,7 @@ struct TextStyle {
 
 /// Breaks encoded text into lines no wider than `width` (in units of the text size), at spaces
 /// where possible.
-fn wrap(face: Face, text: &[u8], width: f64) -> Vec<Vec<u8>> {
+pub(super) fn wrap(face: Face, text: &[u8], width: f64) -> Vec<Vec<u8>> {
     let mut lines = Vec::new();
     let mut line: Vec<u8> = Vec::new();
     let mut used = 0.0;

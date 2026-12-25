@@ -94,6 +94,17 @@ pub(super) fn encode(text: &str) -> Vec<u8> {
         .collect()
 }
 
+/// Text in the encoding of older Windows programs, which is nearly the same.
+pub(super) fn decode(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|b| match b {
+            0x80..=0x9f => HIGH[usize::from(b - 0x80)],
+            b => char::from(*b),
+        })
+        .collect()
+}
+
 /// Widths of codes 32 to 255, in thousandths of the text size.
 const HELVETICA: [u16; 224] = [
     278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,

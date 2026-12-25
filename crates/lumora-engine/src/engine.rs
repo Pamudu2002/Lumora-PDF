@@ -9,6 +9,7 @@ use crate::content::{
 };
 use crate::edit::ObjectPatch;
 use crate::error::EngineError;
+use crate::form::{FilledCopy, Form, FormDataFormat, NewField};
 use crate::pages::{CompressPreset, Compressed, Part, Piece, Progress, SplitBy, SplitGroup};
 use crate::types::{DocId, DocInfo, OpenOptions, PageIndex, PageSize, RgbaImage, TileRequest};
 
@@ -146,6 +147,41 @@ pub trait PdfEngine: Send + Sync {
     /// Every annotation as an XFDF file, which other PDF programs can import.
     fn export_xfdf(&self, doc: DocId) -> Result<String, EngineError> {
         let _ = doc;
+        read_only()
+    }
+
+    /// The form fields of the document.
+    fn form(&self, doc: DocId) -> Result<Form, EngineError> {
+        let _ = doc;
+        Ok(Form::default())
+    }
+
+    /// The values of the form as a file other programs can read.
+    fn export_form(&self, doc: DocId, format: FormDataFormat) -> Result<Vec<u8>, EngineError> {
+        let _ = (doc, format);
+        read_only()
+    }
+
+    /// Suggests fields for places that look like ones, such as empty boxes and lines after a
+    /// label. Changes nothing.
+    fn detect_fields(
+        &self,
+        doc: DocId,
+        progress: Progress<'_>,
+    ) -> Result<Vec<NewField>, EngineError> {
+        let _ = (doc, progress);
+        read_only()
+    }
+
+    /// Writes copies of the document, with its unsaved changes, that are filled in with other
+    /// values. Copies written before a failure stay.
+    fn fill_copies(
+        &self,
+        doc: DocId,
+        copies: Vec<FilledCopy>,
+        progress: Progress<'_>,
+    ) -> Result<(), EngineError> {
+        let _ = (doc, copies, progress);
         read_only()
     }
 

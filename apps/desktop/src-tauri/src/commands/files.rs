@@ -37,7 +37,7 @@ pub struct JobProgressEvent {
 }
 
 /// Runs `work` off the UI thread as job `job_id`, passing on its progress.
-async fn run_job<T, F>(
+pub(super) async fn run_job<T, F>(
     app: AppHandle,
     state: &State<'_, AppState>,
     job_id: u32,

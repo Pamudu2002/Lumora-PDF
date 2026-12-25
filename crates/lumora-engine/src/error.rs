@@ -54,6 +54,10 @@ pub enum EngineError {
     #[error("invalid request: {0}")]
     InvalidRequest(String),
 
+    /// A value doesn't fit the form field it is meant for.
+    #[error("the value doesn't fit the field {0}")]
+    InvalidValue(String),
+
     /// PDFium failed while rendering.
     #[error("the page could not be rendered: {0}")]
     Render(String),
@@ -108,6 +112,8 @@ pub enum EngineErrorKind {
     PageOutOfRange,
     /// See [`EngineError::InvalidRequest`].
     InvalidRequest,
+    /// See [`EngineError::InvalidValue`].
+    InvalidValue,
     /// See [`EngineError::Render`].
     Render,
     /// See [`EngineError::NotEditable`].
@@ -138,6 +144,7 @@ impl EngineError {
             Self::UnknownDocument(_) => EngineErrorKind::UnknownDocument,
             Self::PageOutOfRange { .. } => EngineErrorKind::PageOutOfRange,
             Self::InvalidRequest(_) => EngineErrorKind::InvalidRequest,
+            Self::InvalidValue(_) => EngineErrorKind::InvalidValue,
             Self::Render(_) => EngineErrorKind::Render,
             Self::NotEditable(_) => EngineErrorKind::NotEditable,
             Self::ChangedOnDisk => EngineErrorKind::ChangedOnDisk,

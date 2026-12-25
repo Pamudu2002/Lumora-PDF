@@ -2,12 +2,19 @@
 
 use std::collections::BTreeSet;
 
-use lopdf::{Dictionary, Object, ObjectId};
+use lopdf::{Dictionary, Object, ObjectId, decode_text_string};
+
+use super::geometry::PagePoint;
+use crate::annotation::Color;
 
 /// References followed before giving up (hostile files contain loops).
 const MAX_REFERENCE_DEPTH: usize = 32;
 /// Page tree levels searched for inherited attributes.
 const MAX_TREE_DEPTH: usize = 64;
+/// Numbers read from one array (points, quads).
+const MAX_NUMBERS: usize = 200_000;
+/// Characters kept from one text.
+const MAX_TEXT: usize = 65_536;
 
 const NULL: &Object = &Object::Null;
 
@@ -146,6 +153,78 @@ pub(super) trait ObjectStore {
             .and_then(|o| o.as_float_f64().ok())
             .unwrap_or(0.0) as i64
     }
+
+    fn number(&self, dict: &Dictionary, key: &[u8]) -> Option<f64> {
+        self.resolve(dict.get(key).ok()?).as_float_f64().ok()
+    }
+
+    fn name(&self, dict: &Dictionary, key: &[u8]) -> Option<String> {
+        self.resolve(dict.get(key).ok()?).as_name().ok().map(lossy)
+    }
+
+    /// A text string with control characters (other than line breaks) removed.
+    fn text(&self, dict: &Dictionary, key: &[u8]) -> Option<String> {
+        let raw = decode_text_string(self.resolve(dict.get(key).ok()?)).ok()?;
+        Some(
+            raw.replace("\r\n", "\n")
+                .replace('\r', "\n")
+                .chars()
+                .filter(|c| *c == '\n' || !c.is_control())
+                .take(MAX_TEXT)
+                .collect(),
+        )
+    }
+
+    /// The number pairs of an array entry.
+    fn points(&self, dict: &Dictionary, key: &[u8]) -> Vec<PagePoint> {
+        dict.get(key)
+            .map(|o| self.pairs(self.resolve(o)))
+            .unwrap_or_default()
+    }
+
+    fn pairs(&self, array: &Object) -> Vec<PagePoint> {
+        let Ok(items) = array.as_array() else {
+            return Vec::new();
+        };
+        let number = |o: &Object| self.resolve(o).as_float_f64().unwrap_or(f64::NAN);
+        items
+            .iter()
+            .take(MAX_NUMBERS)
+            .map(number)
+            .collect::<Vec<_>>()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|p| (p[0], p[1]))
+            .collect()
+    }
+
+    /// A color array: gray, RGB or CMYK.
+    fn color(&self, dict: &Dictionary, key: &[u8]) -> Option<Color> {
+        let parts: Vec<f64> = self
+            .array(dict, key)
+            .iter()
+            .take(5)
+            .map(|o| {
+                self.resolve(o)
+                    .as_float_f64()
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 1.0)
+            })
+            .collect();
+        let rgb = match parts[..] {
+            [gray] => [gray; 3],
+            [r, g, b] => [r, g, b],
+            [c, m, y, k] => [c, m, y].map(|v| (1.0 - v) * (1.0 - k)),
+            _ => return None,
+        };
+        let [r, g, b] = rgb.map(|v| (v * 255.0).round() as u8);
+        Some(Color { r, g, b })
+    }
+}
+
+pub(super) fn lossy(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 /// True for a dictionary with this /Type (or `key`).

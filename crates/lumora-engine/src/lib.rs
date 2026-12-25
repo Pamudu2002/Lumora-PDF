@@ -10,6 +10,7 @@ mod content;
 mod edit;
 mod engine;
 mod error;
+mod form;
 mod pages;
 mod pdfium;
 mod types;
@@ -22,9 +23,14 @@ pub use content::{
     DocProperties, FontInfo, LinkTarget, OutlineItem, PageLink, PageText, Rect, SearchHit,
     SearchOptions, TextRun, format_pdf_date,
 };
-pub use edit::{ObjectPatch, picture_size};
+pub use edit::{FormTable, ObjectPatch, parse_form_data, parse_form_table, picture_size};
 pub use engine::{Applied, PdfEngine, StillNeeded, UnsavedChanges};
 pub use error::{EngineError, EngineErrorKind};
+pub use form::{
+    FieldChanges, FieldFormat, FieldKind, FieldOption, FieldStyle, FieldValue, FieldWidget,
+    FilledCopy, Form, FormData, FormDataFormat, FormField, FormOp, Negative, NewField, Separators,
+    WidgetPlace,
+};
 pub use pages::{
     CompressPreset, Compressed, Margins, PageOp, Part, PartSource, Piece, Progress, SplitBy,
     SplitGroup,

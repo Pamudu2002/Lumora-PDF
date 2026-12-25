@@ -48,7 +48,7 @@ cloning, or `git lfs pull` after.
 | `images` | 1 | Embedded images |
 | `scanned` | 1 | Image-only pages, no text layer |
 | `huge-page-count` | 1 | 250 pages |
-| `forms` | 6 | Text, combo, list, mixed and clickable fields |
+| `forms` | 9 | Text, combo, list, mixed and clickable fields; an application, an invoice with totals, and a form without fields |
 | `encrypted` | 5 | RC4 (R2, R3) and AES-256 (R5, R6) with user passwords |
 | `annotations` | 7 | Highlight, ink, stamp, polygon, line, links |
 | `links`, `outline`, `signatures`, `attachments`, `tagged`, `linearized`, `javascript` | 1 each | |
@@ -56,4 +56,4 @@ cloning, or `git lfs pull` after.
 
 **Still missing** (add as redistributable files are found): CJK, Indic (Sinhala, Tamil, Devanagari)
 and Arabic text with embedded fonts; files over 100 MB in git (use `large/`); annotations created by
-Adobe Acrobat; real scanned documents. Target: 500 files over time.
+Adobe Acrobat; real scanned documents; real government forms. Target: 500 files over time.
