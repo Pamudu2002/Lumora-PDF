@@ -6,6 +6,8 @@ export default mergeConfig(
   defineConfig({
     test: {
       environment: "jsdom",
+      // Starts jsdom once per worker instead of once per file; files are still isolated.
+      pool: "vmThreads",
       include: ["src/**/*.test.{ts,tsx}"],
       restoreMocks: true,
       // CSS files are blank in tests, except the tokens that markColors.test.ts compares with.
