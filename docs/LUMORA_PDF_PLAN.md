@@ -487,20 +487,29 @@ Status legend: `- [ ]` todo · `- [x]` done. Each phase lists **acceptance crite
 
 ### Phase 4 — Forms (target: months 7–8)
 
-- [ ] 4.1 Detect AcroForms; render fields with PDFium's form-fill environment (FPDF_FORMHANDLE).
-- [ ] 4.2 Fill text fields, checkboxes, radio groups, combo boxes, list boxes; tab order navigation; field highlight toggle.
-- [ ] 4.3 Basic field formatting (number, date, percent) without running document JavaScript; show a notice when a form relies on JS.
-- [ ] 4.4 Save filled values (incremental); regenerate appearances.
-- [ ] 4.5 Form designer: add/move/resize/delete fields, field properties (name, default, required, read-only, options).
-- [ ] 4.6 Auto-detect fields on flat forms (lines/boxes → suggested text fields) — heuristic first.
-- [ ] 4.7 Flatten form (selected fields / all).
-- [ ] 4.8 Import/export form data: FDF, XFDF, JSON, CSV (one row → one filled PDF, for batch).
-- [ ] 4.9 Reset form; clear field.
+- [x] 4.1 Detect AcroForms; render fields with PDFium's form-fill environment (FPDF_FORMHANDLE).
+- [x] 4.2 Fill text fields, checkboxes, radio groups, combo boxes, list boxes; tab order navigation; field highlight toggle.
+- [x] 4.3 Basic field formatting (number, date, percent) without running document JavaScript; show a notice when a form relies on JS.
+- [x] 4.4 Save filled values (incremental); regenerate appearances.
+- [x] 4.5 Form designer: add/move/resize/delete fields, field properties (name, default, required, read-only, options).
+- [x] 4.6 Auto-detect fields on flat forms (lines/boxes → suggested text fields) — heuristic first.
+- [x] 4.7 Flatten form (selected fields / all).
+- [x] 4.8 Import/export form data: FDF, XFDF, JSON, CSV (one row → one filled PDF, for batch).
+- [x] 4.9 Reset form; clear field.
 
 **Acceptance criteria:** Government-style and invoice forms from the corpus fill, save and re-open correctly in Acrobat.
 
 **Progress log**
-- _(add entries here)_
+- 2026-12-25 — 4.1: fields are listed with their type, value, rules, format and places, and pages show them through PDFium's form-fill environment. XFA-only files say that they can't be filled in.
+- 2026-12-25 — 4.2: Forms tab with real controls on the page for every kind of field. Tab goes through them in the order of the file, across pages; required fields that are empty are outlined; the highlight can be turned off. Works in turned views and in the dark theme.
+- 2026-12-25 — 4.3: numbers, percentages, dates, times, masks, ranges and simple calculations work without running JavaScript. Text that doesn't fit stays in the field with the reason. A notice names forms that rely on other scripts.
+- 2026-12-25 — 4.4: every field filled in is one step that can be undone. Saving adds to the file and draws the fields anew, so other programs show the values.
+- 2026-12-25 — 4.5: Edit fields: draw, move, resize, nudge and delete text fields, checkboxes, radio groups, dropdowns and lists, with a properties panel for names, rules, choices, formats, defaults and looks.
+- 2026-12-25 — 4.6: Find fields looks for boxes, lines, underscores and table cells, names the fields after the text next to them and adds them as one step.
+- 2026-12-25 — 4.7: flatten the whole form or picked fields. Signature fields stay.
+- 2026-12-25 — 4.8: import and export as FDF, XFDF, JSON and CSV, and a filled copy for each line of a table, with progress and cancel.
+- 2026-12-25 — 4.9: reset and clear, for the form or the field the reader is in.
+- 2026-12-25 — **Still to do by hand:** `docs/qa/forms.md`, above all the acceptance check in Acrobat. The corpus has a permit application, an invoice and a flat form made for this phase; no real government form with a free license was found yet.
 
 ---
 
@@ -725,6 +734,16 @@ Do these **in this order**; editing existing text is last because it is the hard
 | 2026-12-25 | Releases start as drafts, and unsigned ones say so in their title | Nobody should download an installer that Windows warns about by accident |
 | 2026-12-25 | Text is read from a copy of the page without its rotation | PDFium sorts lines by their place on screen, which reverses them on turned pages |
 | 2026-12-25 | Engines in one process take turns for whole requests (a lock in the engine worker) | `pdfium-render` only locks single PDFium calls, so tests with several engines failed now and then; the app has one engine and wasn't affected |
+| 2026-12-25 | Form fields are read and written with `lopdf`, like annotations; PDFium only draws them | One undo history and incremental saves for everything; PDFium can't add fields or change their settings |
+| 2026-12-25 | Acrobat's standard scripts (`AFNumber_Format`, `AFSimple_Calculate` and so on) are recognised by their text and done by Lumora itself; no script is ever run | Totals and dates work in most forms, and PDF JavaScript stays off |
+| 2026-12-25 | The tab is called "Forms" until signatures arrive in Phase 6, then "Fill & sign" as in the design | A tab shouldn't promise what it can't do yet |
+| 2026-12-25 | Percentages are typed as they are shown (25 means 25%), but data files hold plain numbers (0.25) | People expect the first, other programs the second |
+| 2026-12-25 | Characters outside of Windows-1252 are drawn as "?" in fields, with a warning while typing; the value itself is kept | Fields use the standard fonts like text boxes do; other scripts need embedded fonts (Phase 5) |
+| 2026-12-25 | Flattening leaves signature fields alone | It would destroy signatures |
+| 2026-12-25 | The XFA part of a form that has both kinds is dropped with the first change | Acrobat would show the old values from there otherwise |
+| 2026-12-25 | Found fields are added at once, as one step, with a hint to check them | Quicker than confirming each one, and one undo takes them all back |
+| 2026-12-25 | Copies from a table are made from the form as it is on screen, saved or not | What people see is what they get, and the document itself isn't changed |
+| 2026-12-25 | The colors of field highlights are the same in both themes | Pages stay white in the dark theme |
 | _(Claude Code: add new decisions here)_ | | |
 
 ---

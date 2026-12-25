@@ -10,7 +10,9 @@ A fast, private, offline-first PDF reader and editor — an everyday alternative
 Windows comes first, then Linux, macOS and iPadOS/iOS from the same codebase.
 
 > **Status:** on the way to 1.0. Lumora PDF reads, searches and prints PDFs (Phase 1), annotates them
-> (Phase 2), and organizes, merges, splits and compresses them (Phase 3). See the [build plan](docs/LUMORA_PDF_PLAN.md) for what comes next.
+> (Phase 2), organizes, merges, splits and
+> compresses them (Phase 3), and fills in and designs forms (Phase 4). See the
+> [build plan](docs/LUMORA_PDF_PLAN.md) for what comes next.
 
 ## Getting started (Windows)
 
