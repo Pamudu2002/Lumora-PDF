@@ -9,8 +9,8 @@ A fast, private, offline-first PDF reader and editor — an everyday alternative
 
 Windows comes first, then Linux, macOS and iPadOS/iOS from the same codebase.
 
-> **Status:** early development (Phase 0 — foundations). Lumora PDF opens a PDF and shows its first
-> page. See the [build plan](docs/LUMORA_PDF_PLAN.md) for what comes next.
+> **Status:** early development. Lumora PDF reads, searches and prints PDFs (Phase 1) and annotates
+> them (Phase 2). See the [build plan](docs/LUMORA_PDF_PLAN.md) for what comes next.
 
 ## Getting started (Windows)
 

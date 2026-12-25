@@ -405,19 +405,19 @@ Status legend: `- [ ]` todo · `- [x]` done. Each phase lists **acceptance crite
 
 - [x] 2.1 Annotation model in `lumora-engine` (`Annotation` enum covering types below) + read existing annotations from files.
 - [x] 2.2 Text markup: Highlight, Underline, StrikeOut, Squiggly (from text selection; quad points).
-- [ ] 2.3 Sticky note (Text annotation) with popup editor.
-- [ ] 2.4 FreeText (text box) with font, size, color, border.
-- [ ] 2.5 Ink (freehand) with smoothing, pressure ignored for now; eraser for ink strokes.
-- [ ] 2.6 Shapes: Square, Circle, Line, Arrow (Line with line endings), Polygon, PolyLine.
-- [ ] 2.7 Stamps: built-in set (Approved, Draft, Confidential…) + custom image stamps.
-- [ ] 2.8 Select/move/resize/delete annotations; properties panel (color, opacity, stroke width, author).
-- [ ] 2.9 Every create/update/delete is a `Command` (undo/redo works for all).
-- [ ] 2.10 Comments panel: list by page, author, type; replies (`IRT` replies); status (accepted/rejected); filter and search.
-- [ ] 2.11 Generate appearance streams for every annotation so other viewers render them identically.
+- [x] 2.3 Sticky note (Text annotation) with popup editor.
+- [x] 2.4 FreeText (text box) with font, size, color, border.
+- [x] 2.5 Ink (freehand) with smoothing, pressure ignored for now; eraser for ink strokes.
+- [x] 2.6 Shapes: Square, Circle, Line, Arrow (Line with line endings), Polygon, PolyLine.
+- [x] 2.7 Stamps: built-in set (Approved, Draft, Confidential…) + custom image stamps.
+- [x] 2.8 Select/move/resize/delete annotations; properties panel (color, opacity, stroke width, author).
+- [x] 2.9 Every create/update/delete is a `Command` (undo/redo works for all).
+- [x] 2.10 Comments panel: list by page, author, type; replies (`IRT` replies); status (accepted/rejected); filter and search.
+- [x] 2.11 Generate appearance streams for every annotation so other viewers render them identically.
 - [x] 2.12 Save: incremental by default (section 3.6); atomic write; dirty indicator in tab.
-- [ ] 2.13 Autosave journal + crash recovery prompt.
-- [ ] 2.14 Export comments to Markdown and CSV; import/export XFDF.
-- [ ] 2.15 Round-trip test: create each annotation type, save, re-open in Lumora and verify; render the saved file with PDFium and compare to golden images.
+- [x] 2.13 Autosave journal + crash recovery prompt.
+- [x] 2.14 Export comments to Markdown and CSV; import/export XFDF.
+- [x] 2.15 Round-trip test: create each annotation type, save, re-open in Lumora and verify; render the saved file with PDFium and compare to golden images.
 
 **Acceptance criteria**
 - Every annotation type created in Lumora displays correctly in Adobe Acrobat Reader and in Chrome/Edge's PDF viewer (manual checklist in `docs/qa/annotations.md`).
@@ -428,7 +428,18 @@ Status legend: `- [ ]` todo · `- [x]` done. Each phase lists **acceptance crite
 - 2026-12-25 — 2.1: `Annotation` model in `lumora-engine` covers markup, note, free text, ink, shapes, stamp and other; existing annotations are read with `lopdf` off the PDFium thread.
 - 2026-12-25 — 2.2: highlight, underline, strike-out and squiggly from the text selection (drag with a tool, or select first and press H, U, K or G); pick a mark to recolor or delete it. New Annotate tab and toolbar.
 - 2026-12-25 — 2.12: Save appends an incremental update, writes a temp file, fsyncs and renames; unsaved dot on the tab; closing a tab or the window with unsaved changes offers to save. Corpus round trip: 45 files keep their original bytes, 4 damaged ones are refused as not editable.
-- 2026-12-25 — Started 2.9 and 2.11 (left open until every annotation type exists): text markup goes through `Command`s and gets its own appearance streams; 100 mixed edits undo and redo to identical annotations and pixels.
+- 2026-12-25 — Started 2.9 and 2.11: text markup goes through `Command`s and gets its own appearance streams; 100 mixed edits undo and redo to identical annotations and pixels.
+- 2026-12-25 — 2.3, 2.4: notes are written in a pop-up next to the icon, text boxes right on the page (Helvetica, Times or Courier; size, color, border, fill, alignment); both open again with a double-click or Enter, and an empty new one is dropped.
+- 2026-12-25 — 2.5: freehand drawing with smoothed curves; strokes in quick succession form one drawing; the eraser removes whole strokes, one undo step per drag.
+- 2026-12-25 — 2.6: rectangle, ellipse, line, arrow, polygon and connected lines, with fills and line endings; Shift keeps shapes regular and lines straight.
+- 2026-12-25 — 2.7: ten built-in stamps, and PNG or JPEG pictures as stamps (transparency kept).
+- 2026-12-25 — 2.8: pick, drag, resize with handles or the keyboard (arrows, Ctrl+arrows), a bar above the selection, and a properties panel for the selected annotation or the tool in use; locked annotations can't be changed.
+- 2026-12-25 — 2.9: every annotation change goes through `Command`s; several edits can be one step; 100 mixed changes with all types undo and redo.
+- 2026-12-25 — 2.10: Comments tab grouped by page, author or type, with search, filters, replies and review status.
+- 2026-12-25 — 2.11: every type gets its own appearance streams.
+- 2026-12-25 — 2.13: unsaved changes are kept every 30 s in the app data folder and offered at the next start after a crash; tested end to end by ending the process.
+- 2026-12-25 — 2.14: export to Markdown, CSV and XFDF, import from XFDF (comments the document already has are skipped). Added "Save as".
+- 2026-12-25 — 2.15: every type is saved, reopened and compared on upright and rotated pages; golden images of the saved files. **Still to do by hand:** the checks in Acrobat, Chrome and Edge (`docs/qa/annotations.md`).
 
 ---
 
@@ -685,6 +696,12 @@ Do these **in this order**; editing existing text is last because it is the hard
 | 2026-12-25 | Files that `lopdf` can't parse open read-only for editing (`NotEditable`); a file changed by another program since it was opened is not overwritten (`ChangedOnDisk`) | Never risk damaging a file; viewing still works |
 | 2026-12-25 | `rusqlite` 0.41 and patched `serde_json`, `url`, `cookie`; CI runs on pushes to `master` (was `main`) | Fixes the known vulnerabilities; pushes to the default branch did not trigger CI |
 | 2026-12-25 | Approved by the owner: `cargo deny` ignores RUSTSEC-2026-0543 (`chrono`, via `pdfium-render`) and RUSTSEC-2026-0370, -0371, -0372 (`zvariant`, `zbus_names`, `zvariant_derive`; Linux only, via Tauri plugins) | Unmaintained notices, not vulnerabilities; no upgrade exists. Check again when `pdfium-render` or the Tauri plugins are updated |
+| 2026-12-25 | Text boxes use the standard PDF fonts (Helvetica, Times, Courier) with WinAnsi encoding; other characters are kept in the annotation's text but drawn as "?", and the editor says so while typing | Nothing to embed, and every viewer has these fonts. Embedding font subsets can come with text editing |
+| 2026-12-25 | The recovery journal keeps the bytes that saving would append, plus the size and date of the file they belong to; changes are refused when the file is different | Recovery then uses the same path as saving and can't put changes into the wrong version |
+| 2026-12-25 | Replies and review states are standard `/IRT` annotations; the page view hides them and the Comments tab shows them | This is how Acrobat stores them; on the page they would cover the comment they answer |
+| 2026-12-25 | `quick-xml` (MIT, no default features) reads and writes XFDF. Picture stamps are exported to XFDF by name only | XFDF files are untrusted XML, so a maintained parser is safer than our own; pictures would make the files large and aren't exchanged reliably |
+| 2026-12-25 | "Save as" writes the original bytes plus the update, like Save | Keeps signatures valid |
+| 2026-12-25 | Vitest runs with the `vmThreads` pool | Starts jsdom once per worker instead of once per file; files stay isolated and the suite is much faster |
 | _(Claude Code: add new decisions here)_ | | |
 
 ---
