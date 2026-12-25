@@ -20,6 +20,13 @@ ignore = [
   { id = "RUSTSEC-2024-0370", reason = "build-time only, transitive via Tauri gtk3 stack, no fix upstream" },
   # paste: archived compile-time macro crate, used by specta (required by tauri-specta).
   { id = "RUSTSEC-2024-0436", reason = "build-time only, transitive via specta, no fix upstream" },
+  # chrono: unmaintained, no known vulnerability. Used by pdfium-render, so it ships in the app.
+  { id = "RUSTSEC-2026-0543", reason = "unmaintained, transitive via pdfium-render, no fix upstream" },
+  # zbus stack (D-Bus): unmaintained, no known vulnerability. Linux only, via tauri-plugin-opener and
+  # tauri-plugin-single-instance; not part of the Windows build.
+  { id = "RUSTSEC-2026-0370", reason = "zvariant: unmaintained, Linux only via Tauri plugins, no fix upstream" },
+  { id = "RUSTSEC-2026-0371", reason = "zbus_names: unmaintained, Linux only via Tauri plugins, no fix upstream" },
+  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: unmaintained, Linux only via Tauri plugins, no fix upstream" },
 ]
 
 [licenses]
