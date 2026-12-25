@@ -32,6 +32,32 @@ impl Documents {
         self.sessions.write().unwrap_or_else(|e| e.into_inner())
     }
 
+    pub(crate) fn engine(&self) -> &dyn PdfEngine {
+        self.engine.as_ref()
+    }
+
+    pub(crate) fn with_session<T>(
+        &self,
+        id: DocId,
+        f: impl FnOnce(&DocSession) -> T,
+    ) -> Result<T, EngineError> {
+        self.read()
+            .get(&id)
+            .map(f)
+            .ok_or(EngineError::UnknownDocument(id))
+    }
+
+    pub(crate) fn with_session_mut<T>(
+        &self,
+        id: DocId,
+        f: impl FnOnce(&mut DocSession) -> T,
+    ) -> Result<T, EngineError> {
+        self.write()
+            .get_mut(&id)
+            .map(f)
+            .ok_or(EngineError::UnknownDocument(id))
+    }
+
     /// Opens a document. The same file can be opened more than once (each gets its own id).
     pub fn open(&self, path: &Path, password: Option<String>) -> Result<DocSummary, EngineError> {
         let (id, info) = self.engine.open(path, OpenOptions { password })?;

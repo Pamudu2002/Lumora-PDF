@@ -2,6 +2,7 @@
 
 pub mod content;
 pub mod documents;
+pub mod editing;
 pub mod links;
 pub mod os_files;
 pub mod printing;

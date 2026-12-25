@@ -16,6 +16,7 @@ specta = ["dep:specta"]
 
 [dependencies]
 crossbeam-channel = "0.5"
+lopdf = { version = "0.48", default-features = false }
 # The PDFium API version must match the binary from `pnpm fetch-pdfium` (scripts/fetch-pdfium.mjs).
 pdfium-render = { version = "0.9.4", default-features = false, features = ["pdfium_7881", "thread_safe"] }
 serde = { version = "1", features = ["derive"] }

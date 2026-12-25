@@ -1,17 +1,22 @@
 //! [`PdfiumEngine`]: the PDFium-backed engine, running as an actor on one worker thread.
 
+mod appended;
 mod extract;
+mod save;
 mod worker;
 
+use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread::JoinHandle;
 
 use crossbeam_channel::Sender;
 
+use crate::annotation::{Annotation, EngineOp};
 use crate::content::{DocProperties, OutlineItem, PageLink, PageText, SearchHit, SearchOptions};
-use crate::engine::{PdfEngine, StillNeeded};
+use crate::edit::{EditState, ObjectPatch};
+use crate::engine::{Applied, PdfEngine, StillNeeded};
 use crate::error::EngineError;
 use crate::types::{DocId, DocInfo, OpenOptions, PageIndex, PageSize, RgbaImage, TileRequest};
 use worker::{Job, Worker};
@@ -40,7 +45,24 @@ enum Lane {
 /// Dropping the engine stops the worker and closes every document.
 pub struct PdfiumEngine {
     lanes: Option<[Sender<Job>; 2]>,
+    /// Editing state per document. Kept off the worker thread: parsing a large file for editing
+    /// must not hold up rendering.
+    files: Mutex<HashMap<DocId, Arc<Mutex<DocFile>>>>,
     thread: Option<JoinHandle<()>>,
+}
+
+/// What it takes to edit an open document. The password stays in memory only while it is open.
+struct DocFile {
+    path: PathBuf,
+    password: Option<String>,
+    /// Parsed on first use.
+    edit: Option<EditState>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 impl PdfiumEngine {
@@ -58,6 +80,7 @@ impl PdfiumEngine {
         match ready_rx.recv() {
             Ok(Ok(())) => Ok(Self {
                 lanes: Some([render_tx, query_tx]),
+                files: Mutex::new(HashMap::new()),
                 thread: Some(thread),
             }),
             Ok(Err(err)) => {
@@ -98,13 +121,74 @@ impl PdfiumEngine {
     }
 }
 
+impl PdfiumEngine {
+    fn file(&self, doc: DocId) -> Result<Arc<Mutex<DocFile>>, EngineError> {
+        lock(&self.files)
+            .get(&doc)
+            .cloned()
+            .ok_or(EngineError::UnknownDocument(doc))
+    }
+
+    /// The document's editing state, parsing the file on first use.
+    fn edit_state<'f>(
+        &self,
+        doc: DocId,
+        file: &'f mut DocFile,
+    ) -> Result<&'f mut EditState, EngineError> {
+        if file.edit.is_none() {
+            let sizes = self.page_sizes(doc)?;
+            let state = EditState::load(&file.path, file.password.as_deref(), sizes)?;
+            file.edit = Some(state);
+        }
+        file.edit
+            .as_mut()
+            .ok_or_else(|| EngineError::Internal("the editing state is missing".into()))
+    }
+
+    /// Makes PDFium show the file with the current changes.
+    fn show_changes(&self, doc: DocId, file: &DocFile) -> Result<(), EngineError> {
+        let Some(state) = &file.edit else {
+            return Ok(());
+        };
+        state.check_unchanged_on_disk()?;
+        let (path, password) = (file.path.clone(), file.password.clone());
+        let (base_len, tail) = (state.base_len(), state.appended_bytes()?);
+        self.call(Lane::Query, move |w| {
+            w.reload(doc, &path, password.as_deref(), base_len, tail)
+        })
+    }
+
+    /// Swaps in `patch` and shows the result; puts everything back if PDFium can't open it.
+    fn swap_and_show(
+        &self,
+        doc: DocId,
+        file: &mut DocFile,
+        patch: ObjectPatch,
+    ) -> Result<ObjectPatch, EngineError> {
+        let undo = self.edit_state(doc, file)?.swap(patch);
+        if let Err(err) = self.show_changes(doc, file) {
+            self.edit_state(doc, file)?.swap(undo);
+            return Err(err);
+        }
+        Ok(undo)
+    }
+}
+
 impl PdfEngine for PdfiumEngine {
     fn open(&self, path: &Path, opts: OpenOptions) -> Result<(DocId, DocInfo), EngineError> {
         let path = path.to_path_buf();
-        self.call(Lane::Query, move |w| w.open(&path, opts))
+        let file = DocFile {
+            path: path.clone(),
+            password: opts.password.clone(),
+            edit: None,
+        };
+        let (doc, info) = self.call(Lane::Query, move |w| w.open(&path, opts))?;
+        lock(&self.files).insert(doc, Arc::new(Mutex::new(file)));
+        Ok((doc, info))
     }
 
     fn close(&self, doc: DocId) -> Result<(), EngineError> {
+        lock(&self.files).remove(&doc);
         self.call(Lane::Query, move |w| w.close(doc))
     }
 
@@ -178,6 +262,48 @@ impl PdfEngine for PdfiumEngine {
 
     fn properties(&self, doc: DocId) -> Result<DocProperties, EngineError> {
         self.call(Lane::Query, move |w| w.properties(doc))
+    }
+
+    fn annotations(&self, doc: DocId, page: PageIndex) -> Result<Vec<Annotation>, EngineError> {
+        let file = self.file(doc)?;
+        let mut file = lock(&file);
+        Ok(self.edit_state(doc, &mut file)?.annotations(page))
+    }
+
+    fn apply(&self, doc: DocId, op: EngineOp) -> Result<Applied, EngineError> {
+        let file = self.file(doc)?;
+        let mut file = lock(&file);
+        let (annotation, undo) = self.edit_state(doc, &mut file)?.apply(op)?;
+        if let Err(err) = self.show_changes(doc, &file) {
+            self.edit_state(doc, &mut file)?.swap(undo);
+            return Err(err);
+        }
+        Ok(Applied { annotation, undo })
+    }
+
+    fn restore(&self, doc: DocId, patch: ObjectPatch) -> Result<ObjectPatch, EngineError> {
+        let file = self.file(doc)?;
+        let mut file = lock(&file);
+        self.swap_and_show(doc, &mut file, patch)
+    }
+
+    fn save(&self, doc: DocId) -> Result<(), EngineError> {
+        let file = self.file(doc)?;
+        let mut file = lock(&file);
+        let Some(state) = &file.edit else {
+            return Ok(());
+        };
+        state.check_unchanged_on_disk()?;
+        let (base_len, tail) = (state.base_len(), state.appended_bytes()?);
+        if tail.is_empty() {
+            return Ok(());
+        }
+        let temp = save::write_temp(&file.path, base_len, &tail)?;
+        let (path, password) = (file.path.clone(), file.password.clone());
+        self.call(Lane::Query, move |w| {
+            w.replace_file(doc, &path, password.as_deref(), temp, base_len, tail)
+        })?;
+        self.edit_state(doc, &mut file)?.mark_saved()
     }
 }
 

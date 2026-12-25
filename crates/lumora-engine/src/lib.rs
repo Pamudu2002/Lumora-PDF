@@ -5,17 +5,23 @@
 //! it on one dedicated worker thread that owns the library and every open document; callers send
 //! requests over a channel and block on the reply (an actor). See the plan, sections 3.2 and 3.3.
 
+mod annotation;
 mod content;
+mod edit;
 mod engine;
 mod error;
 mod pdfium;
 mod types;
 
+pub use annotation::{
+    Annotation, AnnotationChanges, AnnotationKind, Color, EngineOp, MarkupStyle, NewMarkup, Point,
+};
 pub use content::{
     DocProperties, FontInfo, LinkTarget, OutlineItem, PageLink, PageText, Rect, SearchHit,
     SearchOptions, TextRun, format_pdf_date,
 };
-pub use engine::{PdfEngine, StillNeeded};
+pub use edit::ObjectPatch;
+pub use engine::{Applied, PdfEngine, StillNeeded};
 pub use error::{EngineError, EngineErrorKind};
 pub use pdfium::{PdfiumEngine, PdfiumLibrary};
 pub use types::{

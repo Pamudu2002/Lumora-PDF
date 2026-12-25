@@ -27,6 +27,20 @@ export const commands = {
 	getPageLinks: (docId: number, page: number) => typedError<PageLink[], AppError>(__TAURI_INVOKE("get_page_links", { docId, page })),
 	/**  Facts about a document for the Document properties dialog. */
 	getProperties: (docId: number) => typedError<DocumentProperties, AppError>(__TAURI_INVOKE("get_properties", { docId })),
+	/**  The annotations on one page. */
+	getAnnotations: (docId: number, page: number) => typedError<Annotation[], AppError>(__TAURI_INVOKE("get_annotations", { docId, page })),
+	/**  Highlights, underlines or strikes out text on a page. */
+	addMarkup: (docId: number, page: number, markup: NewMarkup) => typedError<EditOutcome, AppError>(__TAURI_INVOKE("add_markup", { docId, page, markup })),
+	/**  Changes an annotation's color, opacity or comment. */
+	updateAnnotation: (docId: number, page: number, id: string, changes: AnnotationChanges) => typedError<EditOutcome, AppError>(__TAURI_INVOKE("update_annotation", { docId, page, id, changes })),
+	/**  Deletes an annotation with its popup and replies. */
+	deleteAnnotation: (docId: number, page: number, id: string) => typedError<EditOutcome, AppError>(__TAURI_INVOKE("delete_annotation", { docId, page, id })),
+	/**  Undoes the last change. */
+	undoEdit: (docId: number) => typedError<EditStatus, AppError>(__TAURI_INVOKE("undo_edit", { docId })),
+	/**  Makes the last undone change again. */
+	redoEdit: (docId: number) => typedError<EditStatus, AppError>(__TAURI_INVOKE("redo_edit", { docId })),
+	/**  Saves the document's changes to its file. */
+	saveDocument: (docId: number) => typedError<EditStatus, AppError>(__TAURI_INVOKE("save_document", { docId })),
 	/**  Opens a link from a document in the default browser or mail app. The UI asks the user first. */
 	openExternalLink: (url: string) => typedError<null, AppError>(__TAURI_INVOKE("open_external_link", { url })),
 	/**  Recently opened files, newest first. Empty when the database is unavailable. */
@@ -63,6 +77,113 @@ export const events = {
 };
 
 /* Types */
+/**  An annotation on a page. */
+export type Annotation = {
+	/**  Identifies the annotation in this document; stays the same when it is changed or undone. */
+	id: string,
+	/**  The page it is on. */
+	page: number,
+	/**  Its type and type-specific data. */
+	kind: AnnotationKind,
+	/**  Its bounding box. */
+	rect: Rect,
+	/**  Its main color, if it has one. */
+	color: Color | null,
+	/**  0 (invisible) to 1 (solid). */
+	opacity: number | null,
+	/**  The comment text. */
+	contents: string,
+	/**  Who made it. */
+	author: string | null,
+	/**  When it last changed, `YYYY-MM-DD HH:MM` when it could be parsed. */
+	modified: string | null,
+	/**  The annotation this one replies to. */
+	replyTo: string | null,
+	/**  The review state this reply sets, e.g. "Accepted". */
+	state: string | null,
+	/**  False when the file locks it or stores it in a way Lumora can't change. */
+	editable: boolean,
+};
+
+/**  Changes to an annotation; `None` leaves a property as it is. */
+export type AnnotationChanges = {
+	/**  New color. */
+	color: Color | null,
+	/**  New opacity. */
+	opacity: number | null,
+	/**  New comment text. */
+	contents: string | null,
+};
+
+/**  What an annotation is, with the data specific to its type. */
+export type AnnotationKind = 
+/**  Highlight, underline, strikeout or squiggly underline. */
+{ type: "markup"; 
+/**  Which one. */
+style: MarkupStyle; 
+/**  The marked areas, one per line of text. */
+rects: Rect[] } | 
+/**  A sticky note. */
+{ type: "note"; 
+/**  The icon's name, e.g. "Comment". */
+icon: string } | 
+/**  Text written on the page. */
+{ type: "freeText"; 
+/**  Text size in points, if the file states one. */
+fontSize: number | null } | 
+/**  Freehand strokes. */
+{ type: "ink"; 
+/**  The points of each stroke. */
+strokes: Point[][]; 
+/**  Line width in points. */
+width: number | null } | 
+/**  A rectangle. */
+{ type: "square"; 
+/**  Border width in points. */
+width: number | null; 
+/**  Fill color, if filled. */
+fill: Color | null } | 
+/**  An ellipse. */
+{ type: "circle"; 
+/**  Border width in points. */
+width: number | null; 
+/**  Fill color, if filled. */
+fill: Color | null } | 
+/**  A straight line, or an arrow when it has line endings. */
+{ type: "line"; 
+/**  Where it starts. */
+start: Point; 
+/**  Where it ends. */
+end: Point; 
+/**  Line width in points. */
+width: number | null; 
+/**  The ending drawn at the start, e.g. "None" or "OpenArrow". */
+startEnding: string; 
+/**  The ending drawn at the end. */
+endEnding: string } | 
+/**  A closed shape with straight edges. */
+{ type: "polygon"; 
+/**  Its corners. */
+points: Point[]; 
+/**  Line width in points. */
+width: number | null; 
+/**  Fill color, if filled. */
+fill: Color | null } | 
+/**  Connected line segments. */
+{ type: "polyLine"; 
+/**  Its corners. */
+points: Point[]; 
+/**  Line width in points. */
+width: number | null } | 
+/**  A rubber stamp. */
+{ type: "stamp"; 
+/**  The stamp's name, e.g. "Approved". */
+name: string } | 
+/**  Any other type; Lumora shows it but can't change it. */
+{ type: "other"; 
+/**  The PDF subtype, e.g. "FileAttachment". */
+subtype: string };
+
 /**
  *  An error sent to the UI. The UI picks the user-facing message from `kind`; `detail` is technical
  *  and only for logs and bug reports.
@@ -78,6 +199,16 @@ export type AppError = {
 export type AppErrorEvent = {
 	/**  Technical summary for the log; the UI shows its own friendly text. */
 	detail: string,
+};
+
+/**  An RGB color. */
+export type Color = {
+	/**  Red. */
+	r: number,
+	/**  Green. */
+	g: number,
+	/**  Blue. */
+	b: number,
 };
 
 /**  Facts about an open document. */
@@ -161,6 +292,26 @@ export type Duplex =
 /**  Both sides, flipped on the short edge (like a notepad). */
 "shortEdge";
 
+/**  The outcome of a change to an annotation. */
+export type EditOutcome = {
+	/**  The annotation that was added, changed or removed. */
+	annotation: string,
+	/**  The document's state after the change. */
+	status: EditStatus,
+};
+
+/**  What the UI shows about a document's changes. */
+export type EditStatus = {
+	/**  The document's revision after the change (part of every tile URL). */
+	revision: number,
+	/**  True when there are changes the file doesn't have. */
+	dirty: boolean,
+	/**  True when there is something to undo. */
+	canUndo: boolean,
+	/**  True when there is something to redo. */
+	canRedo: boolean,
+};
+
 /**  A stable, serializable error code for the UI (which picks the user-facing message). */
 export type EngineErrorKind = 
 /**  See [`EngineError::LibraryLoad`]. */
@@ -185,6 +336,12 @@ export type EngineErrorKind =
 "invalidRequest" | 
 /**  See [`EngineError::Render`]. */
 "render" | 
+/**  See [`EngineError::NotEditable`]. */
+"notEditable" | 
+/**  See [`EngineError::ChangedOnDisk`]. */
+"changedOnDisk" | 
+/**  See [`EngineError::Save`]. */
+"save" | 
 /**  See [`EngineError::Cancelled`]. */
 "cancelled" | 
 /**  See [`EngineError::WorkerStopped`]. */
@@ -210,6 +367,33 @@ page: number } |
 { kind: "uri"; 
 /**  The address. */
 uri: string };
+
+/**  The four kinds of text markup. */
+export type MarkupStyle = 
+/**  A colored background. */
+"highlight" | 
+/**  A line under the text. */
+"underline" | 
+/**  A line through the text. */
+"strikeOut" | 
+/**  A wavy line under the text. */
+"squiggly";
+
+/**  Text markup to add to a page. */
+export type NewMarkup = {
+	/**  Highlight, underline, strikeout or squiggly. */
+	style: MarkupStyle,
+	/**  The areas to mark, one per line of text. */
+	rects: Rect[],
+	/**  Its color. */
+	color: Color,
+	/**  0 (invisible) to 1 (solid). */
+	opacity: number | null,
+	/**  The comment text; may be empty. */
+	contents: string,
+	/**  Who made it. */
+	author: string | null,
+};
 
 /**  Sent when another launch of Lumora asks the running window to open files. */
 export type OpenFilesEvent = {
@@ -255,6 +439,14 @@ export type PageSize = {
 export type PageText = {
 	/**  Text runs; consecutive runs on different lines are separated by a line break when copied. */
 	runs: TextRun[],
+};
+
+/**  A point in display points. */
+export type Point = {
+	/**  Distance from the left edge of the page. */
+	x: number | null,
+	/**  Distance from the top edge of the page. */
+	y: number | null,
 };
 
 /**  The user's choices in the print dialog. */

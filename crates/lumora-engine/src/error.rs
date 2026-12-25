@@ -58,6 +58,18 @@ pub enum EngineError {
     #[error("the page could not be rendered: {0}")]
     Render(String),
 
+    /// This document (or annotation) can be shown but not changed.
+    #[error("this can't be changed: {0}")]
+    NotEditable(String),
+
+    /// Another program changed the file since it was opened, so saving would lose or break data.
+    #[error("the file was changed by another program")]
+    ChangedOnDisk,
+
+    /// The document could not be saved. The original file is untouched.
+    #[error("the document could not be saved: {0}")]
+    Save(String),
+
     /// The request was dropped because its result is no longer needed (e.g. a tile scrolled away).
     #[error("the request was cancelled")]
     Cancelled,
@@ -98,6 +110,12 @@ pub enum EngineErrorKind {
     InvalidRequest,
     /// See [`EngineError::Render`].
     Render,
+    /// See [`EngineError::NotEditable`].
+    NotEditable,
+    /// See [`EngineError::ChangedOnDisk`].
+    ChangedOnDisk,
+    /// See [`EngineError::Save`].
+    Save,
     /// See [`EngineError::Cancelled`].
     Cancelled,
     /// See [`EngineError::WorkerStopped`].
@@ -121,6 +139,9 @@ impl EngineError {
             Self::PageOutOfRange { .. } => EngineErrorKind::PageOutOfRange,
             Self::InvalidRequest(_) => EngineErrorKind::InvalidRequest,
             Self::Render(_) => EngineErrorKind::Render,
+            Self::NotEditable(_) => EngineErrorKind::NotEditable,
+            Self::ChangedOnDisk => EngineErrorKind::ChangedOnDisk,
+            Self::Save(_) => EngineErrorKind::Save,
             Self::Cancelled => EngineErrorKind::Cancelled,
             Self::WorkerStopped => EngineErrorKind::WorkerStopped,
             Self::Internal(_) => EngineErrorKind::Internal,

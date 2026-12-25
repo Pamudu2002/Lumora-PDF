@@ -10,8 +10,9 @@ use pdfium_render::prelude::{
     PdfPage, PdfRenderConfig, PdfSecurityHandlerRevision, Pdfium, PdfiumError, PdfiumInternalError,
 };
 
-use super::PdfiumLibrary;
-use super::extract;
+use super::appended::AppendedFile;
+use super::save::TempFile;
+use super::{PdfiumLibrary, extract};
 use crate::content::{
     DocProperties, OutlineItem, PageLink, PageText, Rect, SearchHit, SearchOptions,
 };
@@ -249,6 +250,76 @@ impl<'p> Worker<'p> {
             .remove(&doc)
             .map(|_| tracing::debug!(doc, "closed document"))
             .ok_or(EngineError::UnknownDocument(doc))
+    }
+
+    /// Opens a file followed by `tail` (an incremental update held in memory).
+    fn load_appended(
+        &self,
+        path: &Path,
+        password: Option<&str>,
+        base_len: u64,
+        tail: Vec<u8>,
+    ) -> Result<PdfDocument<'p>, EngineError> {
+        let reader = AppendedFile::open(path, base_len, tail)?;
+        self.pdfium
+            .load_pdf_from_reader(reader, password)
+            .map_err(|e| map_open_error(e, password.is_some()))
+    }
+
+    /// Replaces an open document with its file plus `tail`. Keeps the old one on failure.
+    pub(super) fn reload(
+        &mut self,
+        doc: DocId,
+        path: &Path,
+        password: Option<&str>,
+        base_len: u64,
+        tail: Vec<u8>,
+    ) -> Result<(), EngineError> {
+        let new = self.load_appended(path, password, base_len, tail)?;
+        let open = self.doc_mut(doc)?;
+        if usize::try_from(new.pages().len()) != Ok(open.sizes.len()) {
+            return Err(EngineError::NotEditable(
+                "the change would damage the document".into(),
+            ));
+        }
+        open.pages.clear();
+        open.doc = new;
+        Ok(())
+    }
+
+    /// Moves the finished `temp` file over the document's file and opens the result. PDFium's
+    /// handle on the old file is closed first, because Windows won't replace a file in use.
+    pub(super) fn replace_file(
+        &mut self,
+        doc: DocId,
+        path: &Path,
+        password: Option<&str>,
+        temp: TempFile,
+        base_len: u64,
+        tail: Vec<u8>,
+    ) -> Result<(), EngineError> {
+        let saved_len = base_len + tail.len() as u64;
+        // Check that the new file opens before it replaces anything.
+        drop(self.load_appended(temp.path(), password, saved_len, Vec::new())?);
+        let empty = self
+            .pdfium
+            .create_new_pdf()
+            .map_err(|e| EngineError::Internal(format!("{e:?}")))?;
+        let open = self.doc_mut(doc)?;
+        open.pages.clear();
+        open.doc = empty;
+
+        let moved = temp.replace(path);
+        let reopened = if moved.is_ok() {
+            self.load_appended(path, password, saved_len, Vec::new())
+        } else {
+            self.load_appended(path, password, base_len, tail)
+        };
+        match reopened {
+            Ok(new) => self.doc_mut(doc)?.doc = new,
+            Err(err) => tracing::error!(doc, %err, "could not reopen the document after saving"),
+        }
+        moved
     }
 
     pub(super) fn page_sizes(&mut self, doc: DocId) -> Result<Vec<PageSize>, EngineError> {

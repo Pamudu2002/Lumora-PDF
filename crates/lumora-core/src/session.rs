@@ -1,22 +1,28 @@
 //! One open document.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use lumora_engine::{DocId, DocInfo, PageSize};
 use serde::Serialize;
+
+use crate::history::History;
 
 /// A document revision. Bumped by every change, so tile URLs (which include it) change too and the
 /// tile cache never serves stale pages.
 pub type Revision = u32;
 
 /// The app-side state of one open document.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct DocSession {
     id: DocId,
     path: PathBuf,
     info: DocInfo,
     page_sizes: Vec<PageSize>,
     revision: Revision,
+    /// Locked for the whole of a change, separately from the session registry, so a slow change
+    /// doesn't hold up other documents or rendering.
+    history: Arc<Mutex<History>>,
 }
 
 impl DocSession {
@@ -28,6 +34,7 @@ impl DocSession {
             info,
             page_sizes,
             revision: 0,
+            history: Arc::default(),
         }
     }
 
@@ -60,6 +67,10 @@ impl DocSession {
     pub fn bump_revision(&mut self) -> Revision {
         self.revision = self.revision.wrapping_add(1);
         self.revision
+    }
+
+    pub(crate) fn history(&self) -> Arc<Mutex<History>> {
+        Arc::clone(&self.history)
     }
 
     /// What the UI needs to show the document.

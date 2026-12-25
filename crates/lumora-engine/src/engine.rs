@@ -3,7 +3,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::annotation::{Annotation, EngineOp};
 use crate::content::{DocProperties, OutlineItem, PageLink, PageText, SearchHit, SearchOptions};
+use crate::edit::ObjectPatch;
 use crate::error::EngineError;
 use crate::types::{DocId, DocInfo, OpenOptions, PageIndex, PageSize, RgbaImage, TileRequest};
 
@@ -11,12 +13,26 @@ use crate::types::{DocId, DocInfo, OpenOptions, PageIndex, PageSize, RgbaImage, 
 /// of view), and the render fails with [`EngineError::Cancelled`].
 pub type StillNeeded = Arc<dyn Fn() -> bool + Send + Sync>;
 
+/// The outcome of a change.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Applied {
+    /// The annotation that was added, changed or removed.
+    pub annotation: String,
+    /// Undoes the change when given to [`PdfEngine::restore`].
+    pub undo: ObjectPatch,
+}
+
+fn read_only<T>() -> Result<T, EngineError> {
+    Err(EngineError::NotEditable(
+        "this engine does not support editing".into(),
+    ))
+}
+
 /// A PDF engine. Implemented by [`crate::PdfiumEngine`]; the trait keeps the rest of the app
 /// independent of PDFium (and lets tests or a future engine swap it out).
 ///
 /// Methods block until the engine replies. Call them from a worker or blocking task, never from
-/// the UI thread. More methods (annotations, mutations, save) arrive with the phases that need
-/// them (plan section 3.3).
+/// the UI thread. The editing methods have defaults for engines that only read.
 pub trait PdfEngine: Send + Sync {
     /// Opens a document and returns its id and facts about it.
     fn open(&self, path: &Path, opts: OpenOptions) -> Result<(DocId, DocInfo), EngineError>;
@@ -87,4 +103,31 @@ pub trait PdfEngine: Send + Sync {
 
     /// Facts for the Document properties dialog.
     fn properties(&self, doc: DocId) -> Result<DocProperties, EngineError>;
+
+    /// The annotations on a page, without links, form fields and popups.
+    fn annotations(&self, doc: DocId, page: PageIndex) -> Result<Vec<Annotation>, EngineError> {
+        let _ = (doc, page);
+        Ok(Vec::new())
+    }
+
+    /// Changes a document in memory. Later renders and reads show the change; the file is only
+    /// written by [`PdfEngine::save`]. On failure nothing has changed.
+    fn apply(&self, doc: DocId, op: EngineOp) -> Result<Applied, EngineError> {
+        let _ = (doc, op);
+        read_only()
+    }
+
+    /// Undoes (or redoes) a change by putting back the objects it replaced. Returns the patch that
+    /// reverses this call. Patches must be restored in the opposite order they were made.
+    fn restore(&self, doc: DocId, patch: ObjectPatch) -> Result<ObjectPatch, EngineError> {
+        let _ = (doc, patch);
+        read_only()
+    }
+
+    /// Writes unsaved changes to the document's file as an incremental update: the existing bytes
+    /// are kept, and the original is replaced only once the new file is complete on disk.
+    fn save(&self, doc: DocId) -> Result<(), EngineError> {
+        let _ = doc;
+        read_only()
+    }
 }
