@@ -9,8 +9,8 @@ A fast, private, offline-first PDF reader and editor — an everyday alternative
 
 Windows comes first, then Linux, macOS and iPadOS/iOS from the same codebase.
 
-> **Status:** early development. Lumora PDF reads, searches and prints PDFs (Phase 1) and annotates
-> them (Phase 2). See the [build plan](docs/LUMORA_PDF_PLAN.md) for what comes next.
+> **Status:** on the way to 1.0. Lumora PDF reads, searches and prints PDFs (Phase 1), annotates them
+> (Phase 2), and organizes, merges, splits and compresses them (Phase 3). See the [build plan](docs/LUMORA_PDF_PLAN.md) for what comes next.
 
 ## Getting started (Windows)
 
@@ -45,9 +45,12 @@ pnpm dev              # run the app
 | `cargo test --workspace` | Rust tests, including the PDFium engine and corpus tests |
 | `cargo test -p lumora-engine --features golden --test golden` | Golden render tests (`LUMORA_UPDATE_GOLDEN=1` to update) |
 | `cargo deny check` | Rust license and advisory checks |
+| `node scripts/generate-notices.mjs` | Collect the license texts the About window shows (runs before every build) |
 | `node scripts/generate-corpus.mjs` | Regenerate the synthetic test PDFs |
 
-CI (`.github/workflows/ci.yml`) runs all of these on Windows and uploads the installer.
+CI (`.github/workflows/ci.yml`) runs all of these on Windows and uploads the installer. Releases are
+described in [`docs/RELEASING.md`](docs/RELEASING.md), and what the app does with data in
+[`docs/PRIVACY.md`](docs/PRIVACY.md).
 
 ## Repository layout
 
@@ -55,10 +58,10 @@ CI (`.github/workflows/ci.yml`) runs all of these on Windows and uploads the ins
 apps/desktop/src/          React + TypeScript UI (Vite, Tailwind, Radix, Zustand)
 apps/desktop/src-tauri/    Tauri app: commands, lumora:// tile protocol, logging
 crates/lumora-engine/      PdfEngine trait + PDFium engine worker (the only code that calls PDFium)
-crates/lumora-core/        Document sessions (commands and undo/redo come in Phase 2)
+crates/lumora-core/        Document sessions, commands, undo/redo
 crates/lumora-render/      Tile math, tile cache, PNG/WebP encoding
-crates/lumora-jobs/        Background jobs (stub)
-crates/lumora-store/       SQLite storage (stub)
+crates/lumora-jobs/        Background jobs with progress and cancel
+crates/lumora-store/       SQLite storage: recent files, settings
 tests/corpus/              Test PDFs (Git LFS) — see tests/corpus/README.md
 tests/golden/              Golden render images (Git LFS)
 docs/                      Build plan and design handoff

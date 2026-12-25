@@ -447,17 +447,17 @@ Status legend: `- [ ]` todo · `- [x]` done. Each phase lists **acceptance crite
 
 **Goal:** Page tools; then ship 1.0 for Windows.
 
-- [ ] 3.1 Page grid view (organize mode) with multi-select (click, Shift, Ctrl, rubber band).
-- [ ] 3.2 Drag-and-drop reorder; rotate left/right; delete; duplicate.
-- [ ] 3.3 Insert: blank page (size options), pages from another PDF, images as pages (PNG/JPEG).
-- [ ] 3.4 Extract selected pages to a new PDF.
-- [ ] 3.5 Merge multiple PDFs (dialog with ordering + drag files from Explorer).
-- [ ] 3.6 Split: by every N pages, by page ranges, by bookmarks, by file size.
-- [ ] 3.7 Crop pages (visual crop box, apply to selected/all pages).
-- [ ] 3.8 Compress/optimize: image downsampling (presets: High quality / Balanced / Smallest), remove unused objects, subset fonts where possible, show before/after size. Use `lopdf` (+ image crate) for image recompression; full rewrite save.
-- [ ] 3.9 All page operations are undoable `Command`s; thumbnails and caches invalidate correctly.
+- [x] 3.1 Page grid view (organize mode) with multi-select (click, Shift, Ctrl, rubber band).
+- [x] 3.2 Drag-and-drop reorder; rotate left/right; delete; duplicate.
+- [x] 3.3 Insert: blank page (size options), pages from another PDF, images as pages (PNG/JPEG).
+- [x] 3.4 Extract selected pages to a new PDF.
+- [x] 3.5 Merge multiple PDFs (dialog with ordering + drag files from Explorer).
+- [x] 3.6 Split: by every N pages, by page ranges, by bookmarks, by file size.
+- [x] 3.7 Crop pages (visual crop box, apply to selected/all pages).
+- [x] 3.8 Compress/optimize: image downsampling (presets: High quality / Balanced / Smallest), remove unused objects, subset fonts where possible, show before/after size. Use `lopdf` (+ image crate) for image recompression; full rewrite save.
+- [x] 3.9 All page operations are undoable `Command`s; thumbnails and caches invalidate correctly.
 - [ ] 3.10 Library search (Tantivy): index text of recently opened files locally; search across files from the home screen. (Can slip to 1.1 if needed.)
-- [ ] 3.11 Command palette (Ctrl+K) listing all actions.
+- [x] 3.11 Command palette (Ctrl+K) listing all actions.
 - [ ] 3.12 **Release prep:** app icon + branding, installer (NSIS/MSI) with file association option, code signing (Azure Trusted Signing or OV certificate), auto-updater with signed update manifest, opt-in crash reporting, About dialog with licenses, privacy policy link.
 - [ ] 3.13 `release.yml`: tagged builds → signed installer → GitHub Release + update manifest.
 
@@ -468,7 +468,20 @@ Status legend: `- [ ]` todo · `- [x]` done. Each phase lists **acceptance crite
 - **Tag `v1.0.0`.**
 
 **Progress log**
-- _(add entries here)_
+- 2026-12-25 — 3.1: Organize tab with a grid of every page (only the visible ones are drawn), thumbnail size slider, and selection by click, Shift, Ctrl, rubber band and keyboard. Double-click or Enter opens a page.
+- 2026-12-25 — 3.2: drag pages to reorder (scrolls near the edges, shows where they go) or press Alt with an arrow key; rotate, duplicate and delete from the toolbar, the bar over the grid, or Delete. The last page can't be deleted.
+- 2026-12-25 — 3.3: insert blank pages (size of the neighbour, A4, Letter and more), pages of another PDF (all or a range, with its password) and PNG or JPEG pictures.
+- 2026-12-25 — 3.4, 3.6: extract the selected pages; split every N pages, by ranges, at bookmarks or by file size, with the resulting file names shown first.
+- 2026-12-25 — 3.5: merge PDFs, pictures and open tabs in any order, with a bookmark for each file. Dropping several files on the window starts a merge. 20 files with 1,000 pages take 1.7 s in an unoptimised build (target: 10 s). Form fields and layers of the files stay apart.
+- 2026-12-25 — 3.7: crop with a visual box or in millimetres, for one page, the selected ones or all; "Remove crop" brings everything back.
+- 2026-12-25 — 3.8: compress to a copy with three presets: smaller pictures, font subsets, no unused or repeated data; shows the size before and after. Every corpus file keeps its text and looks the same (`tests/compress.rs`).
+- 2026-12-25 — 3.9: page changes are `Command`s like annotations: undo, redo, saving and crash recovery work for them, and every thumbnail, tile and text layer follows.
+- 2026-12-25 — 3.11: Ctrl+K lists every command that works right now, with its shortcut. The home screen has cards for merging, organizing and compressing.
+- 2026-12-25 — 3.12, partly: app icon (the "L" of the wordmark, a stand-in until there is a logo), About window with privacy and all license texts (`scripts/generate-notices.mjs`), `docs/PRIVACY.md`, and an installer that asks whether to register for PDF files. **Missing:** a signing certificate, the updater and opt-in crash reports (see `docs/RELEASING.md`).
+- 2026-12-25 — 3.13, partly: `release.yml` runs every check for a tag, builds, signs when the Azure secrets are set, and makes a draft release with checksums. It hasn't run yet, and the update manifest waits for the updater.
+- 2026-12-25 — 3.10 moves to 1.1: Tantivy couldn't be downloaded on the development machine's connection.
+- 2026-12-25 — Fixed along the way: text on pages turned by 90° was selected and copied with its lines in reverse.
+- 2026-12-25 — **Still to do by hand:** `docs/qa/organize.md`. CI now has qpdf check saved, merged, split and compressed files; that step hasn't run yet either.
 
 ---
 
@@ -702,6 +715,16 @@ Do these **in this order**; editing existing text is last because it is the hard
 | 2026-12-25 | `quick-xml` (MIT, no default features) reads and writes XFDF. Picture stamps are exported to XFDF by name only | XFDF files are untrusted XML, so a maintained parser is safer than our own; pictures would make the files large and aren't exchanged reliably |
 | 2026-12-25 | "Save as" writes the original bytes plus the update, like Save | Keeps signatures valid |
 | 2026-12-25 | Vitest runs with the `vmThreads` pool | Starts jsdom once per worker instead of once per file; files stay isolated and the suite is much faster |
+| 2026-12-25 | Page changes write a new flat page tree; attributes that pages inherited are copied to each page | One simple structure to edit and undo, whatever shape the original tree had |
+| 2026-12-25 | Deleting or cropping pages saves incrementally like every other change, so the old content stays in the file. Extracting, merging, splitting and compressing write new files without deleted pages (what a crop hides stays in them too) | Keeps "never damage the original" and undo; the clean copy is one command away |
+| 2026-12-25 | Files made by merging, splitting and extracting have no password, digital signatures or accessibility tags; form fields with the same name get a number | Signatures can't survive a new file, tags of several documents can't be joined safely yet, and equal names would link the fields of different forms |
+| 2026-12-25 | Pictures become pages as long as the page before them (A4 for the first) | A photo's own resolution says little about the size people want on paper |
+| 2026-12-25 | Compress always makes a copy, removes digital signatures (and says so), leaves pictures alone that wouldn't get smaller, and subsets only TrueType fonts it can read completely | Quality loss can't be undone, so the document itself is never touched; a wrong subset would break text |
+| 2026-12-25 | New crates: `image` (JPEG only) and `subsetter`, with `moxcms`, `pxfm` and `zune-jpeg` behind them | Downscaling, JPEG and font subsetting for Compress; all MIT, Apache-2.0, BSD-3-Clause or Zlib |
+| 2026-12-25 | The installer asks whether to register for PDF files (replaces the decision of 2026-10-09). The answer is kept for updates | The plan asks for the option; Windows still lets only the user pick the default app |
+| 2026-12-25 | Releases start as drafts, and unsigned ones say so in their title | Nobody should download an installer that Windows warns about by accident |
+| 2026-12-25 | Text is read from a copy of the page without its rotation | PDFium sorts lines by their place on screen, which reverses them on turned pages |
+| 2026-12-25 | Engines in one process take turns for whole requests (a lock in the engine worker) | `pdfium-render` only locks single PDFium calls, so tests with several engines failed now and then; the app has one engine and wasn't affected |
 | _(Claude Code: add new decisions here)_ | | |
 
 ---
