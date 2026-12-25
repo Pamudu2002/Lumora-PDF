@@ -58,6 +58,7 @@ export const TextLayer = memo(function TextLayer({ docId, page, revision, scale 
             <span
               key={j}
               data-sep={run.sep}
+              data-run={`${run.x} ${run.y} ${run.width} ${run.height}`}
               className="absolute origin-top-left leading-none whitespace-pre text-transparent"
               style={{
                 left: run.x * scale,

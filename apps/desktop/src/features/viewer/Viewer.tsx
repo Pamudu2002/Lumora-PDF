@@ -1,7 +1,10 @@
 import { useEffect } from "react";
+import { AnnotateToolbar } from "@/features/annotate/AnnotateToolbar";
+import { useAnnotateShortcuts } from "@/features/annotate/useAnnotateShortcuts";
 import { PrintDialog } from "@/features/print/PrintDialog";
 import { Sidebar } from "@/features/sidebar/Sidebar";
 import type { OpenDocument } from "@/lib/ipc";
+import { useAnnotateStore } from "@/stores/annotate";
 import { rememberView, useDocumentsStore } from "@/stores/documents";
 import { useDialogStore } from "@/stores/dialogs";
 import { useSearchStore } from "@/stores/search";
@@ -33,13 +36,15 @@ export function Viewer({ doc }: ViewerProps) {
   usePageKeys(doc.id, doc.info.pageCount);
   useFind(doc.id);
   useRememberView(doc);
+  useAnnotateShortcuts(doc.id);
+  const group = useAnnotateStore((s) => s.group);
   const findOpen = useSearchStore((s) => s.findOpen);
   const pageDarkMode = useSettingsStore((s) => s.pageDarkMode);
 
   return (
     <div className="flex h-full flex-col">
       <MainToolbar doc={doc} />
-      <ViewToolbar docId={doc.id} />
+      {group === "annotate" ? <AnnotateToolbar docId={doc.id} /> : <ViewToolbar docId={doc.id} />}
       <div className="flex min-h-0 flex-1">
         {sidebarOpen ? <Sidebar doc={doc} /> : null}
         <main className="relative min-w-0 flex-1">

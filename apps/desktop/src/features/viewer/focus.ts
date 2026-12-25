@@ -3,13 +3,24 @@ export function focusDocumentView(docId: number): void {
   document.querySelector<HTMLElement>(`[data-document-view="${docId}"]`)?.focus();
 }
 
+/** Widgets that take letters or Delete: fields, and menus, lists and trees with type-ahead. */
+const TYPING_WIDGETS =
+  'input, textarea, select, [role="menu"], [role="menubar"], [role="listbox"], [role="dialog"], [role="alertdialog"], [role="tree"]';
+/** Widgets that only take arrow keys, Home and End. */
+const ARROW_WIDGETS = '[role="tablist"], [role="slider"], [role="radiogroup"]';
+
+function isInside(target: EventTarget | null, widgets: string): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || target.closest(widgets) !== null;
+}
+
 /** Whether a key event is meant for a text field, menu or other widget with its own keys. */
 export function isWidgetKeyTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  return (
-    target.closest(
-      'input, textarea, select, [role="menu"], [role="menubar"], [role="listbox"], [role="dialog"], [role="alertdialog"], [role="tree"], [role="tablist"], [role="slider"], [role="radiogroup"]',
-    ) !== null
-  );
+  return isInside(target, `${TYPING_WIDGETS}, ${ARROW_WIDGETS}`);
+}
+
+/** Like {@link isWidgetKeyTarget}, for letters, Delete and Ctrl shortcuts, which tabs and color
+ * swatches don't use. */
+export function isTypingTarget(target: EventTarget | null): boolean {
+  return isInside(target, TYPING_WIDGETS);
 }

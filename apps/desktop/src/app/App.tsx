@@ -8,6 +8,7 @@ import { useApplyTheme } from "@/lib/theme/useApplyTheme";
 import { usePrintShortcut } from "@/features/print/usePrintShortcut";
 import { SettingsDialog } from "@/features/settings/SettingsDialog";
 import { useSettingsShortcut } from "@/features/settings/useSettingsShortcut";
+import { QuitDialog } from "@/features/tabs/QuitDialog";
 import { TabStrip } from "@/features/tabs/TabStrip";
 import { UnsavedChangesDialog } from "@/features/tabs/UnsavedChangesDialog";
 import { selectActiveDoc, useDocumentsStore } from "@/stores/documents";
@@ -81,6 +82,7 @@ export function App() {
         </div>
       </div>
       <UnsavedChangesDialog />
+      <QuitDialog />
       <PasswordDialog />
       <SettingsDialog />
     </TooltipProvider>

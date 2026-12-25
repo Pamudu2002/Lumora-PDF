@@ -3,11 +3,16 @@
 import {
   commands,
   events,
+  type AnnotationChanges,
   type AppError,
+  type Color,
   type DocInfo,
   type DocumentProperties,
+  type EditOutcome,
+  type EditStatus,
   type EngineErrorKind,
   type LinkTarget,
+  type MarkupStyle,
   type OutlineItem,
   type PrintJob,
   type PrintOutcome,
@@ -18,10 +23,14 @@ import {
 } from "./bindings";
 
 export type {
+  Color,
   DocInfo,
   DocumentProperties,
+  EditOutcome,
+  EditStatus,
   EngineErrorKind,
   LinkTarget,
+  MarkupStyle,
   OutlineItem,
   PrintJob,
   PrintOutcome,
@@ -220,6 +229,78 @@ export async function getPageLinks(docId: number, page: number): Promise<PageLin
     if (rect) links.push({ rect, target: link.target });
   }
   return links;
+}
+
+/** Highlighted, underlined or struck-out text. */
+export interface MarkupAnnotation {
+  id: string;
+  page: number;
+  style: MarkupStyle;
+  /** The marked areas, one per line, in display points. */
+  rects: Rect[];
+  color: Color | null;
+  contents: string;
+  /** False when the file locks the annotation. */
+  editable: boolean;
+}
+
+/** The text markup on one page. Throws {@link IpcError} on failure. */
+export async function getMarkup(docId: number, page: number): Promise<MarkupAnnotation[]> {
+  const raw = unwrap(await commands.getAnnotations(docId, page));
+  const items: MarkupAnnotation[] = [];
+  for (const { kind, ...annotation } of raw) {
+    if (kind.type !== "markup") continue;
+    const rects = kind.rects.map(finiteRect).filter((r): r is Rect => r !== null);
+    const { id, color, contents, editable } = annotation;
+    items.push({ id, page, style: kind.style, rects, color, contents, editable });
+  }
+  return items;
+}
+
+/** Marks text on a page. Throws {@link IpcError} on failure. */
+export async function addMarkup(
+  docId: number,
+  page: number,
+  markup: { style: MarkupStyle; rects: Rect[]; color: Color },
+): Promise<EditOutcome> {
+  return unwrap(
+    await commands.addMarkup(docId, page, { ...markup, opacity: 1, contents: "", author: null }),
+  );
+}
+
+/** Changes an annotation; properties left out stay as they are. */
+export async function updateAnnotation(
+  docId: number,
+  page: number,
+  id: string,
+  changes: Partial<AnnotationChanges>,
+): Promise<EditOutcome> {
+  const all = { color: null, opacity: null, contents: null, ...changes };
+  return unwrap(await commands.updateAnnotation(docId, page, id, all));
+}
+
+/** Deletes an annotation. */
+export async function deleteAnnotation(
+  docId: number,
+  page: number,
+  id: string,
+): Promise<EditOutcome> {
+  return unwrap(await commands.deleteAnnotation(docId, page, id));
+}
+
+/** Undoes the last change to a document. */
+export async function undoEdit(docId: number): Promise<EditStatus> {
+  return unwrap(await commands.undoEdit(docId));
+}
+
+/** Makes the last undone change again. */
+export async function redoEdit(docId: number): Promise<EditStatus> {
+  return unwrap(await commands.redoEdit(docId));
+}
+
+/** Saves a document's changes to its file. Throws {@link IpcError} on failure. */
+export async function saveDocument(docId: number): Promise<EditStatus> {
+  return unwrap(await commands.saveDocument(docId));
 }
 
 /** Opens a web or email link in the system's default app. Ask the user before calling this. */

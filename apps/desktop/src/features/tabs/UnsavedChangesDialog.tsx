@@ -10,6 +10,7 @@ export function UnsavedChangesDialog() {
     (s) => s.docs.find((d) => d.id === s.pendingClose)?.fileName ?? "",
   );
   const confirmClose = useDocumentsStore((s) => s.confirmClose);
+  const saveAndClose = useDocumentsStore((s) => s.saveAndClose);
   const cancelClose = useDocumentsStore((s) => s.cancelClose);
 
   return (
@@ -18,6 +19,8 @@ export function UnsavedChangesDialog() {
       title={t("tabs.confirmTitle", { name })}
       confirmLabel={t("tabs.confirm")}
       cancelLabel={t("tabs.cancel")}
+      saferLabel={t("tabs.save")}
+      onSafer={() => void saveAndClose()}
       onConfirm={() => void confirmClose()}
       onCancel={cancelClose}
     >

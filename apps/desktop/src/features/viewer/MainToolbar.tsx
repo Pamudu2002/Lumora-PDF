@@ -1,7 +1,10 @@
-import { PanelLeft, Printer, Search, Settings, X } from "lucide-react";
+import { PanelLeft, Printer, Redo2, Search, Settings, Undo2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
+import { cn } from "@/lib/cn";
 import type { OpenDocument } from "@/lib/ipc";
+import { useAnnotateStore } from "@/stores/annotate";
 import { useDocumentsStore } from "@/stores/documents";
 import { useDialogStore } from "@/stores/dialogs";
 import { useSearchStore } from "@/stores/search";
@@ -23,6 +26,14 @@ export function MainToolbar({ doc }: MainToolbarProps) {
   const openFind = useSearchStore((s) => s.openFind);
   const closeFind = useSearchStore((s) => s.closeFind);
   const showDialog = useDialogStore((s) => s.show);
+  const group = useAnnotateStore((s) => s.group);
+  const setGroup = useAnnotateStore((s) => s.setGroup);
+  const history = useDocumentsStore((s) => s.history[doc.id]);
+  const dirty = useDocumentsStore((s) => s.dirty[doc.id] ?? false);
+  const saving = useDocumentsStore((s) => s.saving[doc.id] ?? false);
+  const undo = useDocumentsStore((s) => s.undo);
+  const redo = useDocumentsStore((s) => s.redo);
+  const save = useDocumentsStore((s) => s.save);
   const title = doc.info.title ?? doc.fileName;
 
   return (
@@ -53,16 +64,41 @@ export function MainToolbar({ doc }: MainToolbarProps) {
         </span>
       </div>
       <div role="tablist" aria-label={t("toolbar.groups")} className="flex gap-0.5">
-        <button
-          type="button"
-          role="tab"
-          aria-selected
-          className="h-control cursor-pointer rounded-md border-0 bg-brand-soft px-3 text-body font-semibold text-brand"
-        >
-          {t("toolbar.view")}
-        </button>
+        {(["view", "annotate"] as const).map((name) => (
+          <button
+            key={name}
+            type="button"
+            role="tab"
+            aria-selected={group === name}
+            className={cn(
+              "h-control cursor-pointer rounded-md border-0 px-3 text-body",
+              group === name
+                ? "bg-brand-soft font-semibold text-brand"
+                : "bg-transparent font-medium text-ink-muted hover:bg-surface-sunken hover:text-ink",
+            )}
+            onClick={() => {
+              setGroup(name);
+            }}
+          >
+            {t(`toolbar.${name}`)}
+          </button>
+        ))}
       </div>
       <div className="flex items-center justify-end gap-1">
+        <IconButton
+          label={t("edit.undo")}
+          shortcut="Ctrl+Z"
+          icon={<Undo2 {...ICON} />}
+          disabled={!history?.canUndo}
+          onClick={() => void undo(doc.id)}
+        />
+        <IconButton
+          label={t("edit.redo")}
+          shortcut="Ctrl+Y"
+          icon={<Redo2 {...ICON} />}
+          disabled={!history?.canRedo}
+          onClick={() => void redo(doc.id)}
+        />
         <IconButton
           label={t("print.open")}
           shortcut="Ctrl+P"
@@ -85,6 +121,14 @@ export function MainToolbar({ doc }: MainToolbarProps) {
           icon={<X {...ICON} />}
           onClick={() => void close()}
         />
+        <Button
+          variant="primary"
+          className="ml-1"
+          disabled={!dirty || saving}
+          onClick={() => void save(doc.id)}
+        >
+          {saving ? t("edit.saving") : t("edit.save")}
+        </Button>
       </div>
     </nav>
   );

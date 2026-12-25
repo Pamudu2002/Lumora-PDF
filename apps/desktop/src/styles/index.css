@@ -43,6 +43,16 @@
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-scrim: var(--scrim);
+  --color-hl-yellow: var(--hl-yellow);
+  --color-hl-green: var(--hl-green);
+  --color-hl-blue: var(--hl-blue);
+  --color-hl-pink: var(--hl-pink);
+  --color-hl-orange: var(--hl-orange);
+  --color-hl-purple: var(--hl-purple);
+  --color-pen-black: var(--pen-black);
+  --color-pen-red: var(--pen-red);
+  --color-pen-blue: var(--pen-blue);
+  --color-pen-green: var(--pen-green);
   --color-search-hit: var(--search-hit);
   --color-search-hit-active: var(--search-hit-active);
 

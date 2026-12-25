@@ -1,10 +1,14 @@
 import { create } from "zustand";
-import { openErrorMessage } from "@/lib/errors";
+import { editErrorMessage, openErrorMessage } from "@/lib/errors";
 import {
   IpcError,
   closeDocument,
   openDocument,
+  redoEdit,
+  saveDocument,
   saveView,
+  undoEdit,
+  type EditStatus,
   type OpenDocument,
   type SavedView,
 } from "@/lib/ipc";
@@ -65,8 +69,12 @@ interface DocumentsState {
   docs: OpenDocument[];
   /** The document shown, or null on the home screen. */
   activeId: number | null;
-  /** Documents with unsaved changes (editing arrives in Phase 2). */
+  /** Documents with unsaved changes. */
   dirty: Record<number, boolean>;
+  /** What can be undone and redone, for documents that have been changed. */
+  history: Record<number, { canUndo: boolean; canRedo: boolean }>;
+  /** Documents being saved. */
+  saving: Record<number, boolean>;
   /** A close waiting for the user to confirm that unsaved changes may be lost. */
   pendingClose: number | null;
   /** True while a file is opening. */
@@ -86,10 +94,20 @@ interface DocumentsState {
   /** Closes a document (the active one by default); asks first if it has unsaved changes. */
   close: (docId?: number) => Promise<void>;
   confirmClose: () => Promise<void>;
+  /** Saves the document waiting to close, then closes it (unless saving failed). */
+  saveAndClose: () => Promise<void>;
   cancelClose: () => void;
   /** Moves a tab to position `index`. */
   move: (docId: number, index: number) => void;
   setDirty: (docId: number, dirty: boolean) => void;
+  /** Takes over a document's state after a change, undo, redo or save. */
+  applyStatus: (docId: number, status: EditStatus) => void;
+  undo: (docId: number) => Promise<void>;
+  redo: (docId: number) => Promise<void>;
+  /** Saves a document. Resolves to false (and shows why) when it didn't work. */
+  save: (docId: number) => Promise<boolean>;
+  /** Shows a message about a document. */
+  reportFailure: (docId: number, message: string) => void;
   dismissFailure: () => void;
 }
 
@@ -108,6 +126,11 @@ export function selectActiveDoc(s: DocumentsState): OpenDocument | null {
   return s.docs.find((d) => d.id === s.activeId) ?? null;
 }
 
+/** A per-document record without one document. */
+function without<T>(record: Record<number, T>, docId: number): Record<number, T> {
+  return Object.fromEntries(Object.entries(record).filter(([id]) => Number(id) !== docId));
+}
+
 export const useDocumentsStore = create<DocumentsState>()((set, get) => {
   const closeNow = async (docId: number) => {
     const { docs, activeId } = get();
@@ -122,7 +145,8 @@ export const useDocumentsStore = create<DocumentsState>()((set, get) => {
     set((s) => ({
       docs: rest,
       activeId: nextActive,
-      dirty: Object.fromEntries(Object.entries(s.dirty).filter(([id]) => Number(id) !== docId)),
+      dirty: without(s.dirty, docId),
+      history: without(s.history, docId),
     }));
     useSearchStore.getState().clear(docId);
     useViewerStore.getState().remove(docId);
@@ -133,6 +157,8 @@ export const useDocumentsStore = create<DocumentsState>()((set, get) => {
     docs: [],
     activeId: null,
     dirty: {},
+    history: {},
+    saving: {},
     pendingClose: null,
     opening: false,
     failure: null,
@@ -218,6 +244,12 @@ export const useDocumentsStore = create<DocumentsState>()((set, get) => {
       if (id !== null) await closeNow(id);
     },
 
+    saveAndClose: async () => {
+      const id = get().pendingClose;
+      set({ pendingClose: null });
+      if (id !== null && (await get().save(id))) await closeNow(id);
+    },
+
     cancelClose: () => {
       set({ pendingClose: null });
     },
@@ -236,6 +268,54 @@ export const useDocumentsStore = create<DocumentsState>()((set, get) => {
 
     setDirty: (docId, dirty) => {
       set((s) => ({ dirty: { ...s.dirty, [docId]: dirty } }));
+    },
+
+    applyStatus: (docId, { revision, dirty, canUndo, canRedo }) => {
+      const doc = get().docs.find((d) => d.id === docId);
+      // Replies can arrive out of order when changes follow each other quickly.
+      if (!doc || revision < doc.revision) return;
+      set((s) => ({
+        docs: s.docs.map((d) =>
+          d.id === docId && d.revision !== revision ? { ...d, revision } : d,
+        ),
+        dirty: { ...s.dirty, [docId]: dirty },
+        history: { ...s.history, [docId]: { canUndo, canRedo } },
+      }));
+    },
+
+    undo: async (docId) => {
+      try {
+        get().applyStatus(docId, await undoEdit(docId));
+      } catch (error) {
+        get().reportFailure(docId, editErrorMessage(error));
+      }
+    },
+
+    redo: async (docId) => {
+      try {
+        get().applyStatus(docId, await redoEdit(docId));
+      } catch (error) {
+        get().reportFailure(docId, editErrorMessage(error));
+      }
+    },
+
+    save: async (docId) => {
+      if (get().saving[docId]) return false;
+      set((s) => ({ saving: { ...s.saving, [docId]: true } }));
+      try {
+        get().applyStatus(docId, await saveDocument(docId));
+        return true;
+      } catch (error) {
+        get().reportFailure(docId, editErrorMessage(error));
+        return false;
+      } finally {
+        set((s) => ({ saving: without(s.saving, docId) }));
+      }
+    },
+
+    reportFailure: (docId, message) => {
+      const fileName = get().docs.find((d) => d.id === docId)?.fileName ?? "";
+      set({ failure: { fileName, message } });
     },
 
     dismissFailure: () => {

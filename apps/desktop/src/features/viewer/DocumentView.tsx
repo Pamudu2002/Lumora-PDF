@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AnnotationLayer } from "@/features/annotate/AnnotationLayer";
+import { useMarkupPointer } from "@/features/annotate/useMarkupPointer";
 import { setVisiblePages, type OpenDocument } from "@/lib/ipc";
 import { useDevicePixelRatio } from "@/lib/useDevicePixelRatio";
+import { useAnnotateStore } from "@/stores/annotate";
 import { useSettingsStore } from "@/stores/settings";
 import { AUTO_ZOOM_MAX, clampZoom, useDocView, useViewerStore } from "@/stores/viewer";
 import {
@@ -35,6 +38,9 @@ const REVEAL_MARGIN_BOTTOM = 80;
 
 /** After a zoom change this quiet, the next one re-renders tiles straight away. */
 const ZOOM_SETTLE_MS = 160;
+/** Revision of the pages' text and links. Annotations don't change them (page edits will), so they
+ * aren't fetched again, and a text selection survives, when the document's revision goes up. */
+const CONTENT_REVISION = 0;
 
 interface Viewport {
   top: number;
@@ -70,6 +76,9 @@ export function DocumentView({ doc, dark }: DocumentViewProps) {
   const saveAnchor = useViewerStore((s) => s.saveAnchor);
   const finishScrollRequest = useViewerStore((s) => s.finishScrollRequest);
   const consumeSavedAnchor = useViewerStore((s) => s.consumeSavedAnchor);
+
+  const annotating = useAnnotateStore((s) => s.group === "annotate");
+  useMarkupPointer(doc.id, annotating);
 
   const sizes = doc.pageSizes;
   const { zoomMode, layout: mode, coverPage, rotation, currentPage } = view;
@@ -389,15 +398,23 @@ export function DocumentView({ doc, dark }: DocumentViewProps) {
                 <TextLayer
                   docId={doc.id}
                   page={page}
-                  revision={doc.revision}
+                  revision={CONTENT_REVISION}
                   scale={zoom * PT_TO_CSS}
                 />
                 <LinkLayer
                   docId={doc.id}
                   page={page}
-                  revision={doc.revision}
+                  revision={CONTENT_REVISION}
                   scale={zoom * PT_TO_CSS}
                 />
+                {annotating ? (
+                  <AnnotationLayer
+                    docId={doc.id}
+                    page={page}
+                    revision={doc.revision}
+                    scale={zoom * PT_TO_CSS}
+                  />
+                ) : null}
               </PageView>
             );
           })}

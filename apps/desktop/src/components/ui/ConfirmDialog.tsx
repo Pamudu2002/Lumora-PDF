@@ -11,6 +11,9 @@ export interface ConfirmDialogProps {
   confirmLabel?: string;
   cancelLabel: string;
   onConfirm?: () => void;
+  /** A safer way to go on, e.g. "Save and close"; becomes the primary action. */
+  saferLabel?: string;
+  onSafer?: () => void;
   /** Called when the dialog closes without confirming (Cancel, Esc). */
   onCancel: () => void;
 }
@@ -23,6 +26,8 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   onConfirm,
+  saferLabel,
+  onSafer,
   onCancel,
 }: ConfirmDialogProps) {
   return (
@@ -45,8 +50,15 @@ export function ConfirmDialog({
             </AlertDialog.Cancel>
             {confirmLabel ? (
               <AlertDialog.Action asChild>
-                <Button variant="primary" onClick={onConfirm}>
+                <Button variant={saferLabel ? "danger" : "primary"} onClick={onConfirm}>
                   {confirmLabel}
+                </Button>
+              </AlertDialog.Action>
+            ) : null}
+            {saferLabel ? (
+              <AlertDialog.Action asChild>
+                <Button variant="primary" onClick={onSafer}>
+                  {saferLabel}
                 </Button>
               </AlertDialog.Action>
             ) : null}

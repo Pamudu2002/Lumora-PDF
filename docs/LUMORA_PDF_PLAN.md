@@ -403,8 +403,8 @@ Status legend: `- [ ]` todo · `- [x]` done. Each phase lists **acceptance crite
 
 **Goal:** Full markup toolset saved as **standard PDF annotations** that look right in Acrobat, Edge and Chrome.
 
-- [ ] 2.1 Annotation model in `lumora-engine` (`Annotation` enum covering types below) + read existing annotations from files.
-- [ ] 2.2 Text markup: Highlight, Underline, StrikeOut, Squiggly (from text selection; quad points).
+- [x] 2.1 Annotation model in `lumora-engine` (`Annotation` enum covering types below) + read existing annotations from files.
+- [x] 2.2 Text markup: Highlight, Underline, StrikeOut, Squiggly (from text selection; quad points).
 - [ ] 2.3 Sticky note (Text annotation) with popup editor.
 - [ ] 2.4 FreeText (text box) with font, size, color, border.
 - [ ] 2.5 Ink (freehand) with smoothing, pressure ignored for now; eraser for ink strokes.
@@ -414,7 +414,7 @@ Status legend: `- [ ]` todo · `- [x]` done. Each phase lists **acceptance crite
 - [ ] 2.9 Every create/update/delete is a `Command` (undo/redo works for all).
 - [ ] 2.10 Comments panel: list by page, author, type; replies (`IRT` replies); status (accepted/rejected); filter and search.
 - [ ] 2.11 Generate appearance streams for every annotation so other viewers render them identically.
-- [ ] 2.12 Save: incremental by default (section 3.6); atomic write; dirty indicator in tab.
+- [x] 2.12 Save: incremental by default (section 3.6); atomic write; dirty indicator in tab.
 - [ ] 2.13 Autosave journal + crash recovery prompt.
 - [ ] 2.14 Export comments to Markdown and CSV; import/export XFDF.
 - [ ] 2.15 Round-trip test: create each annotation type, save, re-open in Lumora and verify; render the saved file with PDFium and compare to golden images.
@@ -425,7 +425,10 @@ Status legend: `- [ ]` todo · `- [x]` done. Each phase lists **acceptance crite
 - Undo/redo works across 100 mixed operations without corruption.
 
 **Progress log**
-- _(add entries here)_
+- 2026-12-25 — 2.1: `Annotation` model in `lumora-engine` covers markup, note, free text, ink, shapes, stamp and other; existing annotations are read with `lopdf` off the PDFium thread.
+- 2026-12-25 — 2.2: highlight, underline, strike-out and squiggly from the text selection (drag with a tool, or select first and press H, U, K or G); pick a mark to recolor or delete it. New Annotate tab and toolbar.
+- 2026-12-25 — 2.12: Save appends an incremental update, writes a temp file, fsyncs and renames; unsaved dot on the tab; closing a tab or the window with unsaved changes offers to save. Corpus round trip: 45 files keep their original bytes, 4 damaged ones are refused as not editable.
+- 2026-12-25 — Started 2.9 and 2.11 (left open until every annotation type exists): text markup goes through `Command`s and gets its own appearance streams; 100 mixed edits undo and redo to identical annotations and pixels.
 
 ---
 
@@ -677,6 +680,11 @@ Do these **in this order**; editing existing text is last because it is the hard
 | 2026-10-09 | E2E tests drive the real app over WebView2's DevTools protocol (Playwright `connectOverCDP`) using a debug build with its own identifier; files are opened through the command line | tauri-driver/WebDriver support for WebView2 on Windows is limited; DevTools is what WebView2 exposes, needs no browser download, and the separate identifier keeps tests away from an installed Lumora and its data |
 | 2026-10-09 | Approved by the owner: `unsafe` is allowed in exactly one module, `apps/desktop/src-tauri/src/printing/win.rs` (Windows printer list via winspool, WebView2 `ICoreWebView2_16::Print` with print settings); the workspace keeps `unsafe_code = "deny"` everywhere else | A single themed print window needs the printer list and silent printing with settings, which only these Windows APIs provide; uses the `webview2-com`/`windows` versions Tauri already ships, so nothing new is bundled |
 | 2026-10-09 | PageUp/PageDown move a whole page (or spread) in every layout; Space and the arrow keys still scroll by screen/line in the continuous layout | The plan lists them as page navigation; it makes them predictable across layouts, and screen-wise scrolling stays one key away |
+| 2026-12-25 | Annotations are written with `lopdf` as incremental update sections; PDFium reloads "original + appended bytes" after each edit (instead of PDFium's annotation API and `FPDF_SaveAsCopy`) | Full control of quad points and appearance streams, no `unsafe`, and the original bytes (and signatures) stay untouched; what is on screen is exactly what gets saved |
+| 2026-12-25 | Undo restores the previous versions of the changed PDF objects (a patch) rather than running an inverse operation | One mechanism works for every kind of edit and gives back exactly the same annotations |
+| 2026-12-25 | Files that `lopdf` can't parse open read-only for editing (`NotEditable`); a file changed by another program since it was opened is not overwritten (`ChangedOnDisk`) | Never risk damaging a file; viewing still works |
+| 2026-12-25 | `rusqlite` 0.41 and patched `serde_json`, `url`, `cookie`; CI runs on pushes to `master` (was `main`) | Fixes the known vulnerabilities; pushes to the default branch did not trigger CI |
+| 2026-12-25 | Approved by the owner: `cargo deny` ignores RUSTSEC-2026-0543 (`chrono`, via `pdfium-render`) and RUSTSEC-2026-0370, -0371, -0372 (`zvariant`, `zbus_names`, `zvariant_derive`; Linux only, via Tauri plugins) | Unmaintained notices, not vulnerabilities; no upgrade exists. Check again when `pdfium-render` or the Tauri plugins are updated |
 | _(Claude Code: add new decisions here)_ | | |
 
 ---

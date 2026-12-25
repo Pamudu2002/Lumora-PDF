@@ -1,6 +1,6 @@
 // Starts the E2E build of Lumora PDF and connects Playwright to its WebView2 over the Chrome
 // DevTools protocol. Each test gets a fresh app process with its own WebView2 profile.
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -48,6 +48,10 @@ const sleep = (ms: number) =>
 
 export interface RunningApp {
   page: Page;
+  /** Asks the window to close, like its close button does (Windows only). */
+  requestClose: () => void;
+  /** Whether the app has quit by itself. */
+  hasExited: () => boolean;
   close: () => Promise<void>;
 }
 
@@ -95,6 +99,16 @@ export async function launchApp(args: string[] = []): Promise<RunningApp> {
 
   return {
     page,
+    requestClose: () => {
+      const pid = String(child.pid);
+      execFileSync("powershell.exe", [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `[void](Get-Process -Id ${pid}).CloseMainWindow()`,
+      ]);
+    },
+    hasExited: () => child.exitCode !== null,
     close: async () => {
       await browser.close().catch(() => undefined);
       const exited = new Promise((done) => child.once("exit", done));

@@ -25,3 +25,17 @@ export function openErrorMessage(error: unknown): string {
   }
   return i18n.t("errors.fallback");
 }
+
+/** Error kinds with their own message when changing or saving a document. */
+const EDIT_ERROR_KINDS = [
+  "notEditable",
+  "changedOnDisk",
+  "save",
+] as const satisfies readonly EngineErrorKind[];
+
+/** A friendly message for an error thrown while changing or saving a document. */
+export function editErrorMessage(error: unknown): string {
+  const kind = error instanceof IpcError ? error.kind : null;
+  const known = EDIT_ERROR_KINDS.find((k) => k === kind);
+  return known ? i18n.t(`editErrors.${known}`) : i18n.t("editErrors.fallback");
+}
