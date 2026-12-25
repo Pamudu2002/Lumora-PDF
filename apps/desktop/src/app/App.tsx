@@ -6,6 +6,11 @@ import { Viewer } from "@/features/viewer/Viewer";
 import { useApplyLanguage } from "@/i18n/useApplyLanguage";
 import { useApplyTheme } from "@/lib/theme/useApplyTheme";
 import { usePrintShortcut } from "@/features/print/usePrintShortcut";
+import { AboutDialog } from "@/features/about/AboutDialog";
+import { CommandPalette } from "@/features/palette/CommandPalette";
+import { usePaletteShortcut } from "@/features/palette/usePaletteShortcut";
+import { JobStatus } from "@/features/jobs/JobStatus";
+import { MergeDialog } from "@/features/merge/MergeDialog";
 import { RecoveryDialog } from "@/features/recovery/RecoveryDialog";
 import { SettingsDialog } from "@/features/settings/SettingsDialog";
 import { useSettingsShortcut } from "@/features/settings/useSettingsShortcut";
@@ -14,11 +19,12 @@ import { TabStrip } from "@/features/tabs/TabStrip";
 import { UnsavedChangesDialog } from "@/features/tabs/UnsavedChangesDialog";
 import { selectActiveDoc, useDocumentsStore } from "@/stores/documents";
 import { Home } from "./Home";
+import { openFileDialog } from "./openFileDialog";
 import { PasswordDialog } from "./PasswordDialog";
 import { useAppErrors } from "./useAppErrors";
 import { useOsFileOpening } from "./useOsFileOpening";
 import { useSearchEvents } from "./useSearchEvents";
-import { useFileDrop, useOpenFileDialog, useOpenShortcut } from "./useFileOpening";
+import { useFileDrop, useOpenShortcut } from "./useFileOpening";
 
 export function App() {
   const { t } = useTranslation();
@@ -30,8 +36,8 @@ export function App() {
   const failure = useDocumentsStore((s) => s.failure);
   const dismissFailure = useDocumentsStore((s) => s.dismissFailure);
   const openPath = useDocumentsStore((s) => s.open);
-  const openFileDialog = useOpenFileDialog();
-  useOpenShortcut(openFileDialog);
+  useOpenShortcut();
+  usePaletteShortcut();
   const dragging = useFileDrop();
   const [internalError, dismissInternalError] = useAppErrors();
   useSearchEvents();
@@ -87,6 +93,10 @@ export function App() {
       <PasswordDialog />
       <SettingsDialog />
       <RecoveryDialog />
+      <MergeDialog />
+      <CommandPalette />
+      <AboutDialog />
+      <JobStatus />
     </TooltipProvider>
   );
 }

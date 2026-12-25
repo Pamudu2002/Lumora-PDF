@@ -139,7 +139,8 @@ export function useAnnotateShortcuts(docId: number) {
       if (e.ctrlKey || e.metaKey) return controlKey(docId, key, e);
       if (e.shiftKey || isTypingTarget(e.target)) return false;
       if (key === "enter") return group === "annotate" && enterKey(docId, e.target);
-      return plainKey(docId, key);
+      // The page grid shows no annotations, and Delete is about pages there.
+      return group !== "organize" && plainKey(docId, key);
     };
     const onKey = (e: KeyboardEvent) => {
       if (!e.defaultPrevented && !e.altKey && handle(e)) e.preventDefault();

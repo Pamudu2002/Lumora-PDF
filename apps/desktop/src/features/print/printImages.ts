@@ -1,5 +1,6 @@
 // Page selection and image URLs for printing. Pages print as whole-page images rendered by the
 // engine (`lumora://…/print/…`), see the Decision log entry for task 1.15.
+import { parsePageRange } from "@/lib/pageRange";
 import { lumoraBase, type PagePoints } from "@/lib/tiles";
 
 /** Print resolution. */
@@ -23,35 +24,6 @@ export function printPageUrl(
   base: string = lumoraBase(),
 ): string {
   return `${base}print/${p.docId}/${p.page}/${p.scaleMilli}?rev=${p.rev}`;
-}
-
-/**
- * Parses a page selection such as "1-5, 8, 10-12" (one-based, as typed by the user) into
- * zero-based page indexes in the order given, without repeats. Returns null if any part is not a
- * page or range inside 1..pageCount, or if nothing is selected.
- */
-export function parsePageRange(text: string, pageCount: number): number[] | null {
-  const pages: number[] = [];
-  const seen = new Set<number>();
-  const parts = text
-    .split(/[,;]/)
-    .map((p) => p.trim())
-    .filter((p) => p !== "");
-  if (parts.length === 0) return null;
-  for (const part of parts) {
-    const match = /^(\d+)\s*(?:[-–]\s*(\d+))?$/.exec(part);
-    if (!match?.[1]) return null;
-    const first = Number(match[1]);
-    const last = match[2] === undefined ? first : Number(match[2]);
-    if (first < 1 || last < first || last > pageCount) return null;
-    for (let n = first; n <= last; n++) {
-      if (!seen.has(n)) {
-        seen.add(n);
-        pages.push(n - 1);
-      }
-    }
-  }
-  return pages;
 }
 
 /** Which pages to print. */

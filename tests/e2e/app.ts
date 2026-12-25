@@ -135,8 +135,9 @@ export function resetAppData(): void {
   rmSync(APP_DATA, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
-/** Answers the app's native file dialogs with a path, because tests can't click in them. */
-export async function answerFileDialogs(page: Page, path: string): Promise<void> {
+/** Answers the app's native file dialogs with a path (or several, for dialogs that take more than
+ * one), because tests can't click in them. The last call counts. */
+export async function answerFileDialogs(page: Page, path: string | string[]): Promise<void> {
   await page.evaluate((answer) => {
     // Tauri sends each command as a request; its own functions can't be replaced.
     const send = window.fetch.bind(window);

@@ -10,6 +10,7 @@ class NoopResizeObserver {
   disconnect() {}
 }
 globalThis.ResizeObserver = NoopResizeObserver;
+Element.prototype.scrollIntoView = () => undefined;
 Object.defineProperty(HTMLElement.prototype, "clientWidth", {
   configurable: true,
   get: () => 1200,

@@ -65,7 +65,7 @@ export function MainToolbar({ doc }: MainToolbarProps) {
         </span>
       </div>
       <div role="tablist" aria-label={t("toolbar.groups")} className="flex gap-0.5">
-        {(["view", "annotate"] as const).map((name) => (
+        {(["view", "annotate", "organize"] as const).map((name) => (
           <button
             key={name}
             type="button"

@@ -1,7 +1,16 @@
 import { create } from "zustand";
 
 /** App dialogs that can be opened from menus, toolbars and shortcuts. */
-export type AppDialog = "print" | "properties" | "settings";
+export type AppDialog =
+  | "print"
+  | "properties"
+  | "settings"
+  | "merge"
+  | "split"
+  | "crop"
+  | "compress"
+  | "palette"
+  | "about";
 
 interface DialogState {
   /** The dialog showing, if any (one at a time). */

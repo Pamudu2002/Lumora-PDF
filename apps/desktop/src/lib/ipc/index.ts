@@ -9,14 +9,18 @@ import {
   type AppError,
   type Color,
   type CommentFormat,
+  type CompressPreset,
+  type Compressed,
   type DocInfo,
   type DocumentProperties,
-  type EditOutcome,
-  type EditStatus,
+  type EditOutcome as RawEditOutcome,
+  type EditStatus as RawEditStatus,
   type EngineErrorKind,
+  type JobProgressEvent,
   type LineEnding,
   type LinkTarget,
   type MarkupStyle,
+  type MergePart,
   type OutlineItem,
   type PrintJob,
   type PrintOutcome,
@@ -26,6 +30,9 @@ import {
   type Rect as RawRect,
   type SavedView,
   type SearchOptions,
+  type SplitBy,
+  type SplitFile,
+  type SplitGroup,
   type TextAlign,
   type TextFont,
 } from "./bindings";
@@ -33,14 +40,16 @@ import {
 export type {
   Color,
   CommentFormat,
+  CompressPreset,
+  Compressed,
   DocInfo,
   DocumentProperties,
-  EditOutcome,
-  EditStatus,
   EngineErrorKind,
+  JobProgressEvent,
   LineEnding,
   LinkTarget,
   MarkupStyle,
+  MergePart,
   OutlineItem,
   PrintJob,
   PrintOutcome,
@@ -48,6 +57,9 @@ export type {
   RecoverableDocument,
   SavedView,
   SearchOptions,
+  SplitBy,
+  SplitFile,
+  SplitGroup,
   TextAlign,
   TextFont,
 };
@@ -235,6 +247,31 @@ export interface PageSize {
   heightPt: number;
 }
 
+// Rust guarantees finite sizes; specta types f32 as `number | null` because JSON can't hold NaN.
+function toPageSizes(sizes: { widthPt: number | null; heightPt: number | null }[]): PageSize[] {
+  return sizes.map((s) => ({ widthPt: s.widthPt ?? 0, heightPt: s.heightPt ?? 0 }));
+}
+
+/** A document's state after a change, undo, redo or save. */
+export interface EditStatus extends Omit<RawEditStatus, "pageSizes"> {
+  /** Every page's size, when the pages may be different ones now; otherwise null. */
+  pageSizes: PageSize[] | null;
+}
+
+/** The outcome of a change to annotations. */
+export interface EditOutcome {
+  annotations: string[];
+  status: EditStatus;
+}
+
+function toStatus(raw: RawEditStatus): EditStatus {
+  return { ...raw, pageSizes: raw.pageSizes ? toPageSizes(raw.pageSizes) : null };
+}
+
+function toOutcome(raw: RawEditOutcome): EditOutcome {
+  return { ...raw, status: toStatus(raw.status) };
+}
+
 /** An open document as the UI uses it. */
 export interface OpenDocument {
   id: number;
@@ -243,6 +280,9 @@ export interface OpenDocument {
   info: DocInfo;
   pageSizes: PageSize[];
   revision: number;
+  /** The revision that last changed what the pages are, for data about them that annotations
+   * don't change, such as their text. */
+  pagesRevision: number;
 }
 
 /** A failed command, carrying the engine's error kind. */
@@ -276,11 +316,8 @@ export async function openDocument(
   const { document, view } = unwrap(await commands.openDocument(path, password ?? null));
   const doc = {
     ...document,
-    // Rust guarantees finite sizes; specta types f32 as `number | null` because JSON can't hold NaN.
-    pageSizes: document.pageSizes.map((s) => ({
-      widthPt: s.widthPt ?? 0,
-      heightPt: s.heightPt ?? 0,
-    })),
+    pageSizes: toPageSizes(document.pageSizes),
+    pagesRevision: document.revision,
   };
   return { doc, view };
 }
@@ -405,16 +442,12 @@ export async function editAnnotations(
   docId: number,
   edits: AnnotationEdit[],
 ): Promise<EditOutcome> {
-  return unwrap(
-    await commands.editAnnotations(
-      docId,
-      edits.map((edit) => {
-        if (edit.type === "add") return { ...edit, imagePath: edit.imagePath ?? null };
-        if (edit.type === "delete") return edit;
-        return { ...edit, changes: { ...NO_CHANGES, ...edit.changes } };
-      }),
-    ),
-  );
+  const raw = edits.map((edit) => {
+    if (edit.type === "add") return { ...edit, imagePath: edit.imagePath ?? null };
+    if (edit.type === "delete") return edit;
+    return { ...edit, changes: { ...NO_CHANGES, ...edit.changes } };
+  });
+  return toOutcome(unwrap(await commands.editAnnotations(docId, raw)));
 }
 
 /** Every comment in a document, by page and position. */
@@ -450,7 +483,7 @@ export async function exportComments(
 
 /** Adds the comments of an XFDF file; ones the document already has are skipped. */
 export async function importComments(docId: number, path: string): Promise<EditOutcome> {
-  return unwrap(await commands.importComments(docId, path));
+  return toOutcome(unwrap(await commands.importComments(docId, path)));
 }
 
 /** Saves a document as a new file. Resolves to its new path, name and state. */
@@ -459,7 +492,7 @@ export async function saveDocumentAs(
   path: string,
 ): Promise<{ path: string; fileName: string; status: EditStatus }> {
   const { document, status } = unwrap(await commands.saveDocumentAs(docId, path));
-  return { path: document.path, fileName: document.fileName, status };
+  return { path: document.path, fileName: document.fileName, status: toStatus(status) };
 }
 
 /** Documents with changes that were never saved because Lumora ended unexpectedly. */
@@ -469,7 +502,7 @@ export async function listRecoverable(): Promise<RecoverableDocument[]> {
 
 /** Puts recovered changes back into their document, which must be open. */
 export async function recoverChanges(id: string, docId: number): Promise<EditStatus> {
-  return unwrap(await commands.recoverChanges(id, docId));
+  return toStatus(unwrap(await commands.recoverChanges(id, docId)));
 }
 
 /** Deletes recovered changes. */
@@ -479,17 +512,17 @@ export async function discardRecoverable(id: string): Promise<void> {
 
 /** Undoes the last change to a document. */
 export async function undoEdit(docId: number): Promise<EditStatus> {
-  return unwrap(await commands.undoEdit(docId));
+  return toStatus(unwrap(await commands.undoEdit(docId)));
 }
 
 /** Makes the last undone change again. */
 export async function redoEdit(docId: number): Promise<EditStatus> {
-  return unwrap(await commands.redoEdit(docId));
+  return toStatus(unwrap(await commands.redoEdit(docId)));
 }
 
 /** Saves a document's changes to its file. Throws {@link IpcError} on failure. */
 export async function saveDocument(docId: number): Promise<EditStatus> {
-  return unwrap(await commands.saveDocument(docId));
+  return toStatus(unwrap(await commands.saveDocument(docId)));
 }
 
 /** Opens a web or email link in the system's default app. Ask the user before calling this. */
@@ -562,4 +595,117 @@ export async function listPrinters(): Promise<PrinterInfo[]> {
  */
 export async function printPages(job: PrintJob): Promise<PrintOutcome> {
   return unwrap(await commands.printPages(job));
+}
+
+/** Distances from the edges of a page as shown, in points. */
+export interface Margins {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** One change to a document's pages, given by their index before the change. */
+export type PageEdit =
+  | { type: "move"; pages: number[]; before: number }
+  | { type: "rotate"; pages: number[]; degrees: number }
+  | { type: "delete" | "duplicate"; pages: number[] }
+  | { type: "insertBlank"; before: number; widthPt: number; heightPt: number }
+  | { type: "insertPictures"; before: number; paths: string[] }
+  | {
+      type: "insertPdf";
+      before: number;
+      path: string;
+      password: string | null;
+      pages: number[] | null;
+    }
+  | { type: "crop"; pages: number[]; margins: Margins | null };
+
+/** Changes a document's pages. Resolves to where the pages it was about are now. */
+export async function editPages(
+  docId: number,
+  edit: PageEdit,
+): Promise<{ pages: number[]; status: EditStatus }> {
+  const { pages, status } = unwrap(await commands.editPages(docId, edit));
+  return { pages, status: toStatus(status) };
+}
+
+/** What a file that can be merged or inserted holds. */
+export interface FileSummary {
+  pageCount: number;
+  isPicture: boolean;
+  /** In bytes. */
+  fileSize: number;
+}
+
+/**
+ * Looks into a PDF or picture without opening it in a tab. Throws {@link IpcError} (kind
+ * `passwordRequired` or `wrongPassword` for protected files).
+ */
+export async function inspectFile(path: string, password?: string): Promise<FileSummary> {
+  const summary = unwrap(await commands.inspectFile(path, password ?? null));
+  return { ...summary, fileSize: summary.fileSize ?? 0 };
+}
+
+/** Puts files together as one new PDF. Runs as job `jobId`. */
+export async function mergeFiles(jobId: number, parts: MergePart[], target: string): Promise<void> {
+  unwrap(await commands.mergeFiles(jobId, parts, target));
+}
+
+/** Writes pages of a document to a new PDF. Runs as job `jobId`. */
+export async function extractPages(
+  jobId: number,
+  docId: number,
+  pages: number[],
+  target: string,
+): Promise<void> {
+  unwrap(await commands.extractPages(jobId, docId, pages, target));
+}
+
+/** The files a document would be split into. */
+export async function planSplit(docId: number, by: SplitBy): Promise<SplitGroup[]> {
+  return unwrap(await commands.planSplit(docId, by));
+}
+
+/** Splits a document into new files in a folder. Runs as job `jobId`; resolves to the files. */
+export async function splitDocument(
+  jobId: number,
+  docId: number,
+  files: SplitFile[],
+  folder: string,
+): Promise<string[]> {
+  return unwrap(await commands.splitDocument(jobId, docId, files, folder));
+}
+
+/** Makes a smaller copy of a document, to save or discard next. Runs as job `jobId`. */
+export async function compressDocument(
+  jobId: number,
+  docId: number,
+  preset: CompressPreset,
+): Promise<Compressed> {
+  return unwrap(await commands.compressDocument(jobId, docId, preset));
+}
+
+/** Saves the smaller copy of a document. */
+export async function saveCompressed(docId: number, target: string): Promise<void> {
+  unwrap(await commands.saveCompressed(docId, target));
+}
+
+/** Deletes the smaller copy of a document. */
+export async function discardCompressed(docId: number): Promise<void> {
+  unwrap(await commands.discardCompressed(docId));
+}
+
+/** Stops a job; its command then throws an {@link IpcError} of kind `cancelled`. */
+export async function cancelJob(jobId: number): Promise<void> {
+  await commands.cancelJob(jobId);
+}
+
+/** Calls `handler` as jobs get further; resolves to an unlisten function. */
+export async function onJobProgress(
+  handler: (progress: JobProgressEvent) => void,
+): Promise<() => void> {
+  return events.jobProgressEvent.listen(({ payload }) => {
+    handler(payload);
+  });
 }

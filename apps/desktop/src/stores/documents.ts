@@ -14,6 +14,7 @@ import {
   type OpenDocument,
   type SavedView,
 } from "@/lib/ipc";
+import { fileNameOf } from "@/lib/paths";
 import { inOrder, unfinishedEdits } from "./editQueue";
 import { useSearchStore } from "./search";
 import { useSettingsStore } from "./settings";
@@ -114,10 +115,6 @@ interface DocumentsState {
   /** Shows a message about a document. */
   reportFailure: (docId: number, message: string) => void;
   dismissFailure: () => void;
-}
-
-function fileNameOf(path: string): string {
-  return path.split(/[\\/]/).pop() ?? path;
 }
 
 /** Paths compare equal regardless of slash direction and (as on Windows) letter case. */
@@ -278,17 +275,30 @@ export const useDocumentsStore = create<DocumentsState>()((set, get) => {
       set((s) => ({ dirty: { ...s.dirty, [docId]: dirty } }));
     },
 
-    applyStatus: (docId, { revision, dirty, canUndo, canRedo }) => {
+    applyStatus: (docId, { revision, dirty, canUndo, canRedo, pageSizes }) => {
       const doc = get().docs.find((d) => d.id === docId);
       // Replies can arrive out of order when changes follow each other quickly.
       if (!doc || revision < doc.revision) return;
+      const pages = pageSizes
+        ? {
+            pageSizes,
+            pagesRevision: revision,
+            info: { ...doc.info, pageCount: pageSizes.length },
+          }
+        : null;
       set((s) => ({
         docs: s.docs.map((d) =>
-          d.id === docId && d.revision !== revision ? { ...d, revision } : d,
+          d.id === docId && (d.revision !== revision || pages) ? { ...d, revision, ...pages } : d,
         ),
         dirty: { ...s.dirty, [docId]: dirty },
         history: { ...s.history, [docId]: { canUndo, canRedo } },
       }));
+      if (!pageSizes) return;
+      // Results and the current page would point to other pages now.
+      useSearchStore.getState().clear(docId);
+      const { views, setCurrentPage } = useViewerStore.getState();
+      const last = Math.max(0, pageSizes.length - 1);
+      if ((views[docId]?.currentPage ?? 0) > last) setCurrentPage(docId, last);
     },
 
     undo: async (docId) => {

@@ -65,7 +65,7 @@ export function Sidebar({ doc }: SidebarProps) {
           <div className="px-4 pt-3 pb-2">
             <h2 className="m-0 text-title font-semibold">{t("sidebar.outline")}</h2>
           </div>
-          <OutlinePanel docId={doc.id} />
+          <OutlinePanel docId={doc.id} revision={doc.pagesRevision} />
         </>
       ) : null}
       {active === "comments" ? <CommentsPanel doc={doc} /> : null}

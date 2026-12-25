@@ -2,6 +2,8 @@ import { useEffect } from "react";
 import { AnnotateToolbar } from "@/features/annotate/AnnotateToolbar";
 import { PropertiesPanel } from "@/features/annotate/PropertiesPanel";
 import { useAnnotateShortcuts } from "@/features/annotate/useAnnotateShortcuts";
+import { OrganizeToolbar } from "@/features/organize/OrganizeToolbar";
+import { OrganizeView } from "@/features/organize/OrganizeView";
 import { PrintDialog } from "@/features/print/PrintDialog";
 import { Sidebar } from "@/features/sidebar/Sidebar";
 import type { OpenDocument } from "@/lib/ipc";
@@ -47,17 +49,25 @@ export function Viewer({ doc }: ViewerProps) {
   return (
     <div className="flex h-full flex-col">
       <MainToolbar doc={doc} />
-      {group === "annotate" ? <AnnotateToolbar docId={doc.id} /> : <ViewToolbar docId={doc.id} />}
+      {group === "annotate" ? <AnnotateToolbar docId={doc.id} /> : null}
+      {group === "organize" ? <OrganizeToolbar doc={doc} /> : null}
+      {group === "view" ? <ViewToolbar docId={doc.id} /> : null}
       <div className="relative flex min-h-0 flex-1">
-        {sidebarOpen ? <Sidebar doc={doc} /> : null}
-        <main className="relative min-w-0 flex-1">
-          <DocumentView doc={doc} dark={pageDarkMode} />
-          <ZoomBar docId={doc.id} pageCount={doc.info.pageCount} />
-          {findOpen ? <FindBar docId={doc.id} /> : null}
-          <ExternalLinkDialog />
-          <PrintDialog doc={doc} />
-          <PropertiesDialog doc={doc} />
-        </main>
+        {group === "organize" ? (
+          <OrganizeView doc={doc} />
+        ) : (
+          <>
+            {sidebarOpen ? <Sidebar doc={doc} /> : null}
+            <main className="relative min-w-0 flex-1">
+              <DocumentView doc={doc} dark={pageDarkMode} />
+              <ZoomBar docId={doc.id} pageCount={doc.info.pageCount} />
+              {findOpen ? <FindBar docId={doc.id} /> : null}
+              <ExternalLinkDialog />
+            </main>
+          </>
+        )}
+        <PrintDialog doc={doc} />
+        <PropertiesDialog doc={doc} />
         {group === "annotate" && propertiesOpen ? <PropertiesPanel docId={doc.id} /> : null}
       </div>
     </div>
@@ -136,6 +146,8 @@ function usePageKeys(docId: number, pageCount: number) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.altKey || e.shiftKey || e.metaKey || pageCount === 0) return;
+      // The page grid has its own use for these keys.
+      if (useAnnotateStore.getState().group === "organize") return;
       if (e.defaultPrevented || isWidgetKeyTarget(e.target)) return;
       const view = useViewerStore.getState().views[docId] ?? DEFAULT_VIEW;
       const step = (dir: 1 | -1) =>
@@ -187,6 +199,19 @@ function useFind(docId: number) {
       window.removeEventListener("keydown", onKey);
     };
   }, [docId, openFind, step]);
+
+  // Finding shows the pages; the page grid hides them.
+  const findOpen = useSearchStore((s) => s.findOpen);
+  const organizing = useAnnotateStore((s) => s.group === "organize");
+  useEffect(() => {
+    if (findOpen) {
+      const { group, setGroup } = useAnnotateStore.getState();
+      if (group === "organize") setGroup("view");
+    }
+  }, [findOpen]);
+  useEffect(() => {
+    if (organizing) useSearchStore.getState().closeFind(docId);
+  }, [organizing, docId]);
 
   useEffect(() => {
     const hit = useSearchStore.getState().searches[docId]?.active;

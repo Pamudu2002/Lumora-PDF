@@ -39,9 +39,6 @@ const REVEAL_MARGIN_BOTTOM = 80;
 
 /** After a zoom change this quiet, the next one re-renders tiles straight away. */
 const ZOOM_SETTLE_MS = 160;
-/** Revision of the pages' text and links. Annotations don't change them (page edits will), so they
- * aren't fetched again, and a text selection survives, when the document's revision goes up. */
-const CONTENT_REVISION = 0;
 
 interface Viewport {
   top: number;
@@ -399,13 +396,13 @@ export function DocumentView({ doc, dark }: DocumentViewProps) {
                 <TextLayer
                   docId={doc.id}
                   page={page}
-                  revision={CONTENT_REVISION}
+                  revision={doc.pagesRevision}
                   scale={zoom * PT_TO_CSS}
                 />
                 <LinkLayer
                   docId={doc.id}
                   page={page}
-                  revision={CONTENT_REVISION}
+                  revision={doc.pagesRevision}
                   scale={zoom * PT_TO_CSS}
                 />
                 <AnnotationLayer

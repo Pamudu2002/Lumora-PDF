@@ -1,25 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  parsePageRange,
-  printPageUrl,
-  printScaleMilli,
-  selectPages,
-  sheetCount,
-} from "./printImages";
-
-describe("parsePageRange", () => {
-  it("reads pages and ranges, one-based, without repeats", () => {
-    expect(parsePageRange("1-3, 5", 10)).toEqual([0, 1, 2, 4]);
-    expect(parsePageRange(" 8 ;2–3, 3 ", 10)).toEqual([7, 1, 2]);
-    expect(parsePageRange("10", 10)).toEqual([9]);
-  });
-
-  it("rejects pages outside the document and anything that isn't a page", () => {
-    for (const text of ["", " , ", "0", "11", "3-2", "1-11", "a", "1-", "-2", "1.5"]) {
-      expect(parsePageRange(text, 10)).toBeNull();
-    }
-  });
-});
+import { printPageUrl, printScaleMilli, selectPages, sheetCount } from "./printImages";
 
 describe("print images", () => {
   it("prints at 300 dpi unless the page is huge", () => {

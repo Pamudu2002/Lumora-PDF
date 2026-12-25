@@ -55,7 +55,7 @@ export function formatFileSize(bytes: number, locale: string): string {
 }
 
 /** Common paper sizes in points (portrait). */
-const PAPER_SIZES: readonly { name: string; w: number; h: number }[] = [
+export const PAPER_SIZES: readonly { name: string; w: number; h: number }[] = [
   { name: "Letter", w: 612, h: 792 },
   { name: "Legal", w: 612, h: 1008 },
   { name: "Tabloid", w: 792, h: 1224 },

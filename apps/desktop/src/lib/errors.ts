@@ -39,3 +39,22 @@ export function editErrorMessage(error: unknown): string {
   const known = EDIT_ERROR_KINDS.find((k) => k === kind);
   return known ? i18n.t(`editErrors.${known}`) : i18n.t("editErrors.fallback");
 }
+
+/** Error kinds with their own message when making new files. */
+const JOB_ERROR_KINDS = [
+  "malformed",
+  "fileNotFound",
+  "passwordRequired",
+  "wrongPassword",
+  "unsupportedSecurity",
+  "notEditable",
+  "changedOnDisk",
+  "save",
+] as const satisfies readonly EngineErrorKind[];
+
+/** A friendly message for an error thrown while merging, splitting, extracting or compressing. */
+export function jobErrorMessage(error: unknown): string {
+  const kind = error instanceof IpcError ? error.kind : null;
+  const known = JOB_ERROR_KINDS.find((k) => k === kind);
+  return known ? i18n.t(`jobs.errors.${known}`) : i18n.t("jobs.errors.fallback");
+}

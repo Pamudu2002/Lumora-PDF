@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Kbd } from "@/components/ui/Kbd";
 import { cn } from "@/lib/cn";
 import { listRecentFiles, removeRecentFile, type RecentFile } from "@/lib/ipc";
+import { QuickTools } from "./QuickTools";
 import { RecentFiles } from "./RecentFiles";
 import { useDialogStore } from "@/stores/dialogs";
 
@@ -61,25 +62,28 @@ export function Home({ onOpenFile, onOpenPath, dragging, opening }: HomeProps) {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenFile}
-          disabled={opening}
-          className={cn(
-            "flex cursor-pointer flex-col items-start justify-center gap-2.5 rounded-lg border-[1.5px] border-dashed p-5 text-left transition-colors duration-[120ms]",
-            dragging ? "border-brand bg-brand-soft" : "border-line-strong bg-surface-sunken",
-          )}
-        >
-          <span className="grid size-10 place-items-center rounded-pill bg-brand-soft text-brand">
-            <FileUp size={18} strokeWidth={1.75} aria-hidden />
-          </span>
-          <span className="text-title font-semibold text-ink">
-            {opening ? t("home.opening") : t("home.dropTitle")}
-          </span>
-          <span className="text-label text-ink-muted">
-            {t("home.dropHintBefore")} <Kbd>Ctrl+O</Kbd> {t("home.dropHintAfter")}
-          </span>
-        </button>
+        <div className="grid grid-cols-[1fr_2fr] gap-4">
+          <button
+            type="button"
+            onClick={onOpenFile}
+            disabled={opening}
+            className={cn(
+              "flex cursor-pointer flex-col items-start justify-center gap-2.5 rounded-lg border-[1.5px] border-dashed p-5 text-left transition-colors duration-[120ms]",
+              dragging ? "border-brand bg-brand-soft" : "border-line-strong bg-surface-sunken",
+            )}
+          >
+            <span className="grid size-10 place-items-center rounded-pill bg-brand-soft text-brand">
+              <FileUp size={18} strokeWidth={1.75} aria-hidden />
+            </span>
+            <span className="text-title font-semibold text-ink">
+              {opening ? t("home.opening") : t("home.dropTitle")}
+            </span>
+            <span className="text-label text-ink-muted">
+              {t("home.dropHintBefore")} <Kbd>Ctrl+O</Kbd> {t("home.dropHintAfter")}
+            </span>
+          </button>
+          <QuickTools />
+        </div>
 
         {recent.length > 0 ? (
           <RecentFiles

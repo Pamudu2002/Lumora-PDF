@@ -32,6 +32,7 @@ export function SettingsDialog() {
   const { t } = useTranslation();
   const open = useDialogStore((s) => s.open === "settings");
   const hide = useDialogStore((s) => s.hide);
+  const show = useDialogStore((s) => s.show);
   const settings = useSettingsStore();
   const update = useSettingsStore((s) => s.update);
   const id = useId();
@@ -169,6 +170,19 @@ export function SettingsDialog() {
             >
               <option value="en">{t("settings.english")}</option>
             </select>
+          </Row>
+        </Section>
+
+        <Section title={t("app.name")}>
+          <Row label={t("about.open")} hint={t("about.settingsHint")}>
+            <Button
+              size="sm"
+              onClick={() => {
+                show("about");
+              }}
+            >
+              {t("about.show")}
+            </Button>
           </Row>
         </Section>
       </div>

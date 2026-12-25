@@ -1,30 +1,18 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { open } from "@tauri-apps/plugin-dialog";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { startMerge } from "@/features/merge/startMerge";
+import { useDialogStore } from "@/stores/dialogs";
 import { useDocumentsStore } from "@/stores/documents";
+import { isMergeable, useMergeStore } from "@/stores/merge";
+import { openFileDialog } from "./openFileDialog";
 
 /** True for paths ending in .pdf (any case). */
 export function isPdfPath(path: string): boolean {
   return /\.pdf$/i.test(path);
 }
 
-/** Shows the native open dialog and opens the chosen PDF. */
-export function useOpenFileDialog(): () => Promise<void> {
-  const openDocument = useDocumentsStore((s) => s.open);
-  return useCallback(async () => {
-    const path = await open({
-      multiple: false,
-      directory: false,
-      filters: [{ name: "PDF documents", extensions: ["pdf"] }],
-    });
-    if (typeof path === "string") {
-      await openDocument(path);
-    }
-  }, [openDocument]);
-}
-
 /** Ctrl+O opens the file dialog from anywhere. */
-export function useOpenShortcut(openFileDialog: () => Promise<void>) {
+export function useOpenShortcut() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "o") {
@@ -36,7 +24,21 @@ export function useOpenShortcut(openFileDialog: () => Promise<void>) {
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [openFileDialog]);
+  }, []);
+}
+
+/** Adds dropped files to the merge dialog if it is open. Otherwise opens one PDF, or starts a
+ * merge with several files. */
+function dropFiles(paths: string[], openDocument: (path: string) => Promise<void>) {
+  const usable = paths.filter(isMergeable);
+  const [first] = usable;
+  if (first === undefined) return;
+  const { open } = useDialogStore.getState();
+  if (open === "merge") useMergeStore.getState().add(usable);
+  // Another dialog is about something else.
+  else if (open !== null) return;
+  else if (usable.length === 1 && isPdfPath(first)) void openDocument(first);
+  else startMerge(usable);
 }
 
 /**
@@ -59,9 +61,7 @@ export function useFileDrop(): boolean {
           setDragging(false);
         } else {
           setDragging(false);
-          // Merging several files arrives in task 3.5; for now open the first PDF.
-          const pdf = payload.paths.find(isPdfPath);
-          if (pdf) void openDocument(pdf);
+          dropFiles(payload.paths, openDocument);
         }
       })
       .then((fn) => {

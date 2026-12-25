@@ -25,7 +25,7 @@ import { inOrder } from "./editQueue";
 import { useSettingsStore } from "./settings";
 
 /** The toolbar groups that exist so far. */
-export type ToolGroup = "view" | "annotate";
+export type ToolGroup = "view" | "annotate" | "organize";
 
 /** An annotation picked on a page. */
 export interface SelectedAnnotation {
@@ -400,12 +400,17 @@ export function styledTool(tool: Tool | null): StyledTool | null {
   return tool === null || tool === "eraser" ? null : tool;
 }
 
-// Forget the pages of documents that were closed.
+// Forget the pages of documents that were closed or whose pages changed.
 useDocumentsStore.subscribe(({ docs, history }, previous) => {
   // After an undo the last drawing may be gone, so the next stroke starts a new one.
   if (drawing && history[drawing.docId]?.canRedo) drawing = null;
-  if (docs.length >= previous.docs.length) return;
-  const open = new Set(docs.map((d) => String(d.id)));
+  // Other pages have these numbers after pages were moved, added or removed.
+  const reordered = docs.filter((doc) => {
+    const before = previous.docs.find((d) => d.id === doc.id);
+    return before !== undefined && before.pageSizes !== doc.pageSizes;
+  });
+  if (docs.length >= previous.docs.length && reordered.length === 0) return;
+  const open = new Set(docs.filter((d) => !reordered.includes(d)).map((d) => String(d.id)));
   useAnnotateStore.setState((s) => ({
     selected: s.selected && open.has(String(s.selected.docId)) ? s.selected : null,
     editor: s.editor && open.has(String(s.editor.docId)) ? s.editor : null,

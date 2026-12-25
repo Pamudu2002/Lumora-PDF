@@ -10,10 +10,12 @@ type Loaded = { docId: number; items: OutlineItem[] } | { docId: number; error: 
 
 export interface OutlinePanelProps {
   docId: number;
+  /** When it changes, the outline is read again: its entries lead to pages. */
+  revision?: number;
 }
 
 /** The document outline as a collapsible tree; choosing an entry goes to its page. */
-export function OutlinePanel({ docId }: OutlinePanelProps) {
+export function OutlinePanel({ docId, revision = 0 }: OutlinePanelProps) {
   const { t } = useTranslation();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
 
@@ -29,7 +31,7 @@ export function OutlinePanel({ docId }: OutlinePanelProps) {
     return () => {
       cancelled = true;
     };
-  }, [docId]);
+  }, [docId, revision]);
 
   const current = loaded?.docId === docId ? loaded : null;
   if (!current || "error" in current || current.items.length === 0) {
