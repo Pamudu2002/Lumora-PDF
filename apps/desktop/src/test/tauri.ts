@@ -9,6 +9,7 @@ const DEFAULT_REPLIES: Record<string, unknown> = {
   list_recoverable: [],
   get_annotations: [],
   get_comments: [],
+  get_form: { fields: [], needsScripts: false, xfaOnly: false },
 };
 
 /**

@@ -25,7 +25,7 @@ import { inOrder } from "./editQueue";
 import { useSettingsStore } from "./settings";
 
 /** The toolbar groups that exist so far. */
-export type ToolGroup = "view" | "annotate" | "organize";
+export type ToolGroup = "view" | "annotate" | "organize" | "forms";
 
 /** An annotation picked on a page. */
 export interface SelectedAnnotation {

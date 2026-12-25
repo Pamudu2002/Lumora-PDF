@@ -2,6 +2,13 @@ import { openFileDialog } from "@/app/openFileDialog";
 import { chooseTool } from "@/features/annotate/markSelection";
 import { saveChanges, saveChangesAs } from "@/features/annotate/saveChanges";
 import { TOOLS } from "@/features/annotate/tools";
+import {
+  DATA_FORMATS,
+  changeForm,
+  exportData,
+  findFields,
+  importData,
+} from "@/features/forms/formActions";
 import { startMerge } from "@/features/merge/startMerge";
 import {
   choosePdfToInsert,
@@ -13,10 +20,12 @@ import {
 } from "@/features/organize/pageActions";
 import { selectAll } from "@/features/organize/selection";
 import { i18n } from "@/i18n";
+import { FIELD_TOOLS, fillablePlaces } from "@/lib/formFields";
 import type { OpenDocument } from "@/lib/ipc";
 import { useAnnotateStore } from "@/stores/annotate";
 import { useDialogStore, type AppDialog } from "@/stores/dialogs";
 import { selectActiveDoc, useDocumentsStore } from "@/stores/documents";
+import { useFormsStore } from "@/stores/forms";
 import { useOrganizeStore } from "@/stores/organize";
 import { useSearchStore } from "@/stores/search";
 import { useSettingsStore } from "@/stores/settings";
@@ -50,6 +59,7 @@ export function availableCommands(): PaletteCommand[] {
     addViewCommands(inGroup(i18n.t("toolbar.view")), doc);
     addAnnotateCommands(inGroup(i18n.t("toolbar.annotate")), doc);
     addOrganizeCommands(inGroup(i18n.t("toolbar.organize")), doc);
+    addFormCommands(inGroup(i18n.t("toolbar.forms")), doc);
   }
   addAppCommands(inGroup(i18n.t("app.name")));
   return commands;
@@ -262,6 +272,50 @@ function addOrganizeCommands(add: Add, doc: OpenDocument) {
     inGrid(() => void deletePages(doc)),
     "Del",
   );
+}
+
+function addFormCommands(add: Add, doc: OpenDocument) {
+  const { t } = i18n;
+  /** Runs something in the Forms group, which it shows first. */
+  const inForms = (run: () => void) => () => {
+    useAnnotateStore.getState().setGroup("forms");
+    run();
+  };
+  const { forms, setDesigning, setTool } = useFormsStore.getState();
+  add(
+    "forms.design",
+    t("forms.design"),
+    inForms(() => {
+      setDesigning(true);
+    }),
+  );
+  for (const tool of FIELD_TOOLS) {
+    add(
+      `forms.add.${tool}`,
+      t(`forms.add.${tool}`),
+      inForms(() => {
+        setTool(tool);
+      }),
+    );
+  }
+  add(
+    "forms.find",
+    t("forms.find"),
+    inForms(() => void findFields(doc)),
+  );
+  add("forms.highlight", t("forms.highlight"), useUiStore.getState().toggleHighlightFields);
+  const form = forms[doc.id];
+  if (!form || form.fields.length === 0) return;
+  for (const format of DATA_FORMATS) {
+    const label = t("forms.exportAs", { format: t(`forms.formats.${format}`) });
+    add(`forms.export.${format}`, label, () => void exportData(doc, format));
+  }
+  add("forms.flatten", t("forms.flatten"), () => void changeForm(doc.id, "flatten"));
+  if (fillablePlaces(form).length === 0) return;
+  add("forms.import", t("forms.import"), () => void importData(doc));
+  add("forms.fillCopies", t("forms.fillCopies"), inForms(show("fillCopies")));
+  add("forms.clear", t("forms.clear"), () => void changeForm(doc.id, "clear"));
+  add("forms.reset", t("forms.reset"), () => void changeForm(doc.id, "reset"));
 }
 
 function addAppCommands(add: Add) {

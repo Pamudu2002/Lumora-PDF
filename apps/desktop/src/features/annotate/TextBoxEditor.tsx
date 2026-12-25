@@ -2,17 +2,11 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useCommitOnLeave } from "@/components/ui/useCommitOnLeave";
 import { styledKind, unsupportedCharacters } from "@/lib/annotationStyle";
-import type { TextFont } from "@/lib/ipc";
 import { cssColor } from "@/lib/markColors";
+import { PDF_FONTS } from "@/lib/pdfFonts";
 import { useAnnotateStore, type TextEditor } from "@/stores/annotate";
 import { addAndSelect } from "./placeTool";
 
-/** Fonts as wide as the standard PDF ones, so lines break in the same places. */
-const FONTS: Record<TextFont, string> = {
-  sans: "Arial, Helvetica, sans-serif",
-  serif: '"Times New Roman", Times, serif',
-  mono: '"Courier New", Courier, monospace',
-};
 /** Space between the border and the text, in points. */
 const PADDING = 3;
 
@@ -85,7 +79,7 @@ export function TextBoxEditor({ editor, scale }: TextBoxEditorProps) {
           borderColor: cssColor(style.color),
           color: cssColor(style.color),
           backgroundColor: style.fill ? cssColor(style.fill) : undefined,
-          fontFamily: FONTS[style.font],
+          fontFamily: PDF_FONTS[style.font],
           fontSize: style.fontSize * scale,
           lineHeight: 1.2,
           textAlign: style.align,

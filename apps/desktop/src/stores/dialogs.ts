@@ -9,6 +9,7 @@ export type AppDialog =
   | "split"
   | "crop"
   | "compress"
+  | "fillCopies"
   | "palette"
   | "about";
 

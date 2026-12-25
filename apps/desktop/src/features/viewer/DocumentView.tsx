@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from "react-i18next";
 import { AnnotationLayer } from "@/features/annotate/AnnotationLayer";
 import { PageOverlay } from "@/features/annotate/PageOverlay";
+import { FormLayer } from "@/features/forms/FormLayer";
 import { useMarkupPointer } from "@/features/annotate/useMarkupPointer";
 import { setVisiblePages, type OpenDocument } from "@/lib/ipc";
 import { useDevicePixelRatio } from "@/lib/useDevicePixelRatio";
@@ -404,6 +405,14 @@ export function DocumentView({ doc, dark }: DocumentViewProps) {
                   page={page}
                   revision={doc.pagesRevision}
                   scale={zoom * PT_TO_CSS}
+                />
+                <FormLayer
+                  docId={doc.id}
+                  page={page}
+                  size={size}
+                  rotation={rotation}
+                  scale={zoom * PT_TO_CSS}
+                  dark={dark}
                 />
                 <AnnotationLayer
                   docId={doc.id}

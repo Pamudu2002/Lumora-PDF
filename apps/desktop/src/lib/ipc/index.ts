@@ -16,11 +16,18 @@ import {
   type EditOutcome as RawEditOutcome,
   type EditStatus as RawEditStatus,
   type EngineErrorKind,
+  type FieldFormat,
+  type FieldKind,
+  type FieldOption,
+  type FieldStyle as RawFieldStyle,
+  type FieldValue,
+  type FormDataFormat,
   type JobProgressEvent,
   type LineEnding,
   type LinkTarget,
   type MarkupStyle,
   type MergePart,
+  type Negative,
   type OutlineItem,
   type PrintJob,
   type PrintOutcome,
@@ -30,9 +37,12 @@ import {
   type Rect as RawRect,
   type SavedView,
   type SearchOptions,
+  type Separators,
   type SplitBy,
   type SplitFile,
   type SplitGroup,
+  type TableCopies,
+  type TableSummary,
   type TextAlign,
   type TextFont,
 } from "./bindings";
@@ -45,11 +55,17 @@ export type {
   DocInfo,
   DocumentProperties,
   EngineErrorKind,
+  FieldFormat,
+  FieldKind,
+  FieldOption,
+  FieldValue,
+  FormDataFormat,
   JobProgressEvent,
   LineEnding,
   LinkTarget,
   MarkupStyle,
   MergePart,
+  Negative,
   OutlineItem,
   PrintJob,
   PrintOutcome,
@@ -57,9 +73,12 @@ export type {
   RecoverableDocument,
   SavedView,
   SearchOptions,
+  Separators,
   SplitBy,
   SplitFile,
   SplitGroup,
+  TableCopies,
+  TableSummary,
   TextAlign,
   TextFont,
 };
@@ -694,6 +713,163 @@ export async function saveCompressed(docId: number, target: string): Promise<voi
 /** Deletes the smaller copy of a document. */
 export async function discardCompressed(docId: number): Promise<void> {
   unwrap(await commands.discardCompressed(docId));
+}
+
+/** How a form field looks. */
+export interface FieldStyle extends Omit<RawFieldStyle, "fontSize"> {
+  /** In points; 0 fits the text to the field. */
+  fontSize: number;
+}
+
+/** A place where a form field is shown. */
+export interface FieldWidget {
+  id: string;
+  page: number;
+  rect: Rect;
+  /** Its turn when moving through the document with the Tab key. */
+  order: number;
+  /** For checkboxes and radio buttons: the value that turns this one on. */
+  state: string | null;
+}
+
+/** A form field. One field can be shown in several places. */
+export interface FormField {
+  id: string;
+  /** Its full name, with the names of the groups it is in before dots. */
+  name: string;
+  /** What to call it for people, if the file says so. */
+  label: string | null;
+  kind: FieldKind;
+  /** The text, the option that is on, or the selected options; empty when nothing is filled in. */
+  value: string[];
+  default: string[];
+  required: boolean;
+  readOnly: boolean;
+  format: FieldFormat;
+  /** The smallest and largest number it accepts. */
+  range: [number | null, number | null] | null;
+  /** True when Lumora works out its value from other fields. */
+  calculated: boolean;
+  style: FieldStyle;
+  widgets: FieldWidget[];
+}
+
+/** The form of a document. */
+export interface Form {
+  fields: FormField[];
+  /** True when some fields need JavaScript that Lumora doesn't run. */
+  needsScripts: boolean;
+  /** True when the document only stands in for a form in Adobe's XFA format. */
+  xfaOnly: boolean;
+}
+
+/** A form field to add. */
+export interface NewField {
+  page: number;
+  rect: Rect;
+  /** A radio button with the name of an existing group joins it. */
+  name: string;
+  label: string | null;
+  kind: FieldKind;
+  state: string | null;
+  style: FieldStyle;
+}
+
+/** Changes to a form field; properties left out stay as they are. */
+export interface FieldChanges {
+  name?: string;
+  label?: string;
+  kind?: FieldKind;
+  default?: string[];
+  required?: boolean;
+  readOnly?: boolean;
+  format?: FieldFormat;
+  style?: FieldStyle;
+}
+
+/** One change to a document's form. For `fields`, null means all of them. */
+export type FormEdit =
+  | { type: "fill"; values: FieldValue[] }
+  | { type: "reset" | "clear" | "flatten"; fields: string[] | null }
+  | { type: "add"; fields: NewField[] }
+  | { type: "update"; id: string; changes: FieldChanges }
+  | { type: "setState"; widget: string; state: string }
+  | { type: "place"; places: { id: string; rect: Rect }[] }
+  | { type: "delete"; widgets: string[] };
+
+const NO_FIELD_CHANGES = {
+  name: null,
+  label: null,
+  kind: null,
+  default: null,
+  required: null,
+  readOnly: null,
+  format: null,
+  style: null,
+};
+
+function toFieldStyle(raw: RawFieldStyle): FieldStyle {
+  return { ...raw, fontSize: raw.fontSize ?? 0 };
+}
+
+/** The document's form. Throws {@link IpcError} on failure. */
+export async function getForm(docId: number): Promise<Form> {
+  const raw = unwrap(await commands.getForm(docId));
+  const fields = raw.fields.map((field): FormField => {
+    const widgets: FieldWidget[] = [];
+    for (const widget of field.widgets) {
+      const rect = finiteRect(widget.rect);
+      if (rect) widgets.push({ ...widget, rect });
+    }
+    return { ...field, style: toFieldStyle(field.style), widgets };
+  });
+  return { ...raw, fields };
+}
+
+/** Changes the form as one step for undo. The outcome's `annotations` are the ids of the widgets
+ * that changed. Throws {@link IpcError} (kind `invalidValue` when a value doesn't fit). */
+export async function editForm(docId: number, edit: FormEdit): Promise<EditOutcome> {
+  const raw =
+    edit.type === "update" ? { ...edit, changes: { ...NO_FIELD_CHANGES, ...edit.changes } } : edit;
+  return toOutcome(unwrap(await commands.editForm(docId, raw)));
+}
+
+/** Writes the values of the form to a file. */
+export async function exportFormData(
+  docId: number,
+  path: string,
+  format: FormDataFormat,
+): Promise<void> {
+  unwrap(await commands.exportFormData(docId, path, format));
+}
+
+/** Fills in the form with the values of an FDF, XFDF, JSON or CSV file. */
+export async function importFormData(docId: number, path: string): Promise<EditOutcome> {
+  return toOutcome(unwrap(await commands.importFormData(docId, path)));
+}
+
+/** Looks into a CSV file with values for a form. */
+export async function inspectFormTable(path: string): Promise<TableSummary> {
+  return unwrap(await commands.inspectFormTable(path));
+}
+
+/** Makes a filled copy for each line of a CSV file. Runs as job `jobId`; resolves to the files. */
+export async function fillFromTable(
+  jobId: number,
+  docId: number,
+  copies: TableCopies,
+): Promise<string[]> {
+  return unwrap(await commands.fillFromTable(jobId, docId, copies));
+}
+
+/** Suggests fields for places that look like ones; changes nothing. Runs as job `jobId`. */
+export async function detectFormFields(jobId: number, docId: number): Promise<NewField[]> {
+  const fields: NewField[] = [];
+  for (const raw of unwrap(await commands.detectFormFields(jobId, docId))) {
+    const rect = finiteRect(raw.rect);
+    if (rect) fields.push({ ...raw, rect, style: toFieldStyle(raw.style) });
+  }
+  return fields;
 }
 
 /** Stops a job; its command then throws an {@link IpcError} of kind `cancelled`. */

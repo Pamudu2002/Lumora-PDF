@@ -2,6 +2,13 @@ import { useEffect } from "react";
 import { AnnotateToolbar } from "@/features/annotate/AnnotateToolbar";
 import { PropertiesPanel } from "@/features/annotate/PropertiesPanel";
 import { useAnnotateShortcuts } from "@/features/annotate/useAnnotateShortcuts";
+import { FieldPanel } from "@/features/forms/FieldPanel";
+import { FillCopiesDialog } from "@/features/forms/FillCopiesDialog";
+import { FormNotices } from "@/features/forms/FormNotices";
+import { FormsToolbar } from "@/features/forms/FormsToolbar";
+import { useDesignKeys } from "@/features/forms/useDesignKeys";
+import { useFieldKeys } from "@/features/forms/useFieldKeys";
+import { useForm } from "@/features/forms/useForm";
 import { OrganizeToolbar } from "@/features/organize/OrganizeToolbar";
 import { OrganizeView } from "@/features/organize/OrganizeView";
 import { PrintDialog } from "@/features/print/PrintDialog";
@@ -10,6 +17,7 @@ import type { OpenDocument } from "@/lib/ipc";
 import { useAnnotateStore } from "@/stores/annotate";
 import { rememberView, useDocumentsStore } from "@/stores/documents";
 import { useDialogStore } from "@/stores/dialogs";
+import { useDesigning } from "@/stores/forms";
 import { useSearchStore } from "@/stores/search";
 import { useSettingsStore } from "@/stores/settings";
 import { useUiStore } from "@/stores/ui";
@@ -36,6 +44,10 @@ export function Viewer({ doc }: ViewerProps) {
     init(doc.id);
   }, [doc.id, init]);
   useViewerShortcuts(doc.id);
+  useForm(doc);
+  useFieldKeys(doc.id);
+  useDesignKeys(doc.id);
+  const designing = useDesigning();
   // Before the page keys, so arrow keys move the selected annotation instead of turning pages.
   useAnnotateShortcuts(doc.id);
   usePageKeys(doc.id, doc.info.pageCount);
@@ -51,6 +63,7 @@ export function Viewer({ doc }: ViewerProps) {
       <MainToolbar doc={doc} />
       {group === "annotate" ? <AnnotateToolbar docId={doc.id} /> : null}
       {group === "organize" ? <OrganizeToolbar doc={doc} /> : null}
+      {group === "forms" ? <FormsToolbar doc={doc} /> : null}
       {group === "view" ? <ViewToolbar docId={doc.id} /> : null}
       <div className="relative flex min-h-0 flex-1">
         {group === "organize" ? (
@@ -58,16 +71,21 @@ export function Viewer({ doc }: ViewerProps) {
         ) : (
           <>
             {sidebarOpen ? <Sidebar doc={doc} /> : null}
-            <main className="relative min-w-0 flex-1">
-              <DocumentView doc={doc} dark={pageDarkMode} />
-              <ZoomBar docId={doc.id} pageCount={doc.info.pageCount} />
-              {findOpen ? <FindBar docId={doc.id} /> : null}
-              <ExternalLinkDialog />
+            <main className="flex min-w-0 flex-1 flex-col">
+              {group === "annotate" ? null : <FormNotices docId={doc.id} />}
+              <div className="relative min-h-0 flex-1">
+                <DocumentView doc={doc} dark={pageDarkMode} />
+                <ZoomBar docId={doc.id} pageCount={doc.info.pageCount} />
+                {findOpen ? <FindBar docId={doc.id} /> : null}
+                <ExternalLinkDialog />
+              </div>
             </main>
           </>
         )}
         <PrintDialog doc={doc} />
         <PropertiesDialog doc={doc} />
+        <FillCopiesDialog doc={doc} />
+        {designing && propertiesOpen ? <FieldPanel docId={doc.id} /> : null}
         {group === "annotate" && propertiesOpen ? <PropertiesPanel docId={doc.id} /> : null}
       </div>
     </div>

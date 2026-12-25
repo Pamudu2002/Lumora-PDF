@@ -53,6 +53,9 @@
   --color-pen-red: var(--pen-red);
   --color-pen-blue: var(--pen-blue);
   --color-pen-green: var(--pen-green);
+  --color-field: var(--field);
+  --color-field-line: var(--field-line);
+  --color-field-focus: var(--field-focus);
   --color-search-hit: var(--search-hit);
   --color-search-hit-active: var(--search-hit-active);
 

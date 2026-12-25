@@ -48,11 +48,13 @@ export function usePointerDrag(
         start.current = pagePoint(e.currentTarget, e, frame);
         e.currentTarget.setPointerCapture(e.pointerId);
       },
-      onPointerMove: (e: PointerEvent) => {
+      /** Returns how far it is dragged now, for what moves along. */
+      onPointerMove: (e: PointerEvent): DragState | null => {
         const next = measure(e);
-        if (!next) return;
+        if (!next) return null;
         if (!drag) setDragging(purpose);
         setDrag(next);
+        return next;
       },
       onPointerUp: (e: PointerEvent) => {
         const final = measure(e);

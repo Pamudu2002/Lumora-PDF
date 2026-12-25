@@ -8,6 +8,8 @@ export type ButtonSize = "md" | "sm";
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /** For a button that switches something on and off: whether it is on. */
+  pressed?: boolean;
   /** Render the child element instead of a <button> (Radix Slot). */
   asChild?: boolean;
   ref?: Ref<HTMLButtonElement>;
@@ -20,6 +22,8 @@ const variantClasses: Record<ButtonVariant, string> = {
   danger: "bg-surface border-danger text-danger hover:bg-danger-soft",
 };
 
+const PRESSED = "bg-selected border-transparent text-brand hover:bg-selected";
+
 const sizeClasses: Record<ButtonSize, string> = {
   md: "h-control px-3 text-body",
   sm: "h-control-sm px-2.5 text-label",
@@ -29,6 +33,7 @@ const sizeClasses: Record<ButtonSize, string> = {
 export function Button({
   variant = "secondary",
   size = "md",
+  pressed,
   asChild = false,
   className,
   type,
@@ -39,11 +44,12 @@ export function Button({
   return (
     <Comp
       ref={ref}
+      aria-pressed={pressed}
       type={asChild ? undefined : (type ?? "button")}
       className={cn(
         "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border font-medium whitespace-nowrap transition-colors duration-[120ms] ease-out",
         "disabled:pointer-events-none disabled:opacity-45",
-        variantClasses[variant],
+        pressed ? PRESSED : variantClasses[variant],
         sizeClasses[size],
         className,
       )}
