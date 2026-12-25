@@ -1,6 +1,14 @@
 //! Tauri commands. Keep them thin: validate input, then call `lumora-core` on a blocking thread.
 
+pub mod content;
 pub mod documents;
+pub mod links;
+pub mod os_files;
+pub mod printing;
+pub mod recent;
+pub mod search;
+pub mod settings;
+pub mod view;
 
 use crate::error::AppError;
 

@@ -13,8 +13,27 @@ pub fn builder() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             commands::documents::open_document,
             commands::documents::close_document,
+            commands::view::set_visible_pages,
+            commands::content::get_outline,
+            commands::content::get_page_text,
+            commands::content::get_page_links,
+            commands::content::get_properties,
+            commands::links::open_external_link,
+            commands::recent::list_recent_files,
+            commands::recent::remove_recent_file,
+            commands::recent::save_view,
+            commands::os_files::take_startup_files,
+            commands::settings::save_settings,
+            commands::printing::list_printers,
+            commands::printing::print_pages,
+            commands::search::start_search,
+            commands::search::cancel_search,
         ])
-        .events(collect_events![logging::AppErrorEvent])
+        .events(collect_events![
+            logging::AppErrorEvent,
+            commands::search::SearchProgressEvent,
+            commands::os_files::OpenFilesEvent
+        ])
 }
 
 #[cfg(test)]

@@ -20,6 +20,7 @@ tauri-build = { version = "2", features = [] }
 lumora-core = { workspace = true, features = ["specta"] }
 lumora-engine = { workspace = true, features = ["specta"] }
 lumora-render.workspace = true
+lumora-store = { workspace = true, features = ["specta"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # tauri-specta v2 is in RC: keep `=` pins on specta crates (see tauri-specta docs).
@@ -27,10 +28,18 @@ specta = { version = "=2.0.0-rc.25", features = ["derive"] }
 specta-typescript = "0.0.12"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
 tauri-specta = { version = "=2.0.0-rc.25", features = ["derive", "typescript"] }
 tracing = "0.1"
 tracing-appender = "0.2.5"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
+
+# Printing straight to a printer (src/printing/windows.rs): WebView2's print API and the
+# Windows printer list. Same versions Tauri already uses, so nothing new is shipped.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Printing"] }
 
 [lints]
 workspace = true

@@ -347,25 +347,25 @@ Status legend: `- [ ]` todo · `- [x]` done. Each phase lists **acceptance crite
 
 **Goal:** A daily-usable PDF viewer.
 
-- [ ] 1.1 Virtualized continuous scroll of all pages (only mount pages near the viewport); correct page gaps and scroll anchoring on zoom.
-- [ ] 1.2 Zoom: Ctrl+wheel, pinch on touchpads, presets (50–400%), fit width, fit page, actual size. Zoom around the cursor.
-- [ ] 1.3 Low-res placeholders + tile streaming; cancel stale tile requests on fast scroll.
-- [ ] 1.4 View modes: single page, continuous, two-page (with/without cover page); rotate view (doesn't modify file).
-- [ ] 1.5 Thumbnails sidebar (virtualized), click to navigate, current page highlighted.
-- [ ] 1.6 Outline/bookmarks panel from the PDF outline; click to navigate.
-- [ ] 1.7 Page navigation: page number input, Ctrl+G, PageUp/Down, Home/End.
-- [ ] 1.8 Text layer: `page_text` returns chars with boxes; selection by drag (line/word/paragraph with double/triple click); copy to clipboard preserving reading order.
-- [ ] 1.9 Find: Ctrl+F bar, match case / whole word, results list in sidebar, highlight hits on pages, next/prev.
-- [ ] 1.10 Links: internal links navigate; external links open in the browser **after a confirmation dialog**.
-- [ ] 1.11 Tabs: multiple documents, reorder tabs, middle-click close, confirm on unsaved changes.
-- [ ] 1.12 Recent files (SQLite via `lumora-store`), remember last page + zoom per file; home screen.
-- [ ] 1.13 Password-protected PDFs: password dialog, retry.
-- [ ] 1.14 Page dark mode (renderer-side) + UI themes.
-- [ ] 1.15 Print: render pages to the OS print dialog (Windows: via WebView print of rendered pages or native print API — pick the approach that keeps quality at 300 dpi; record decision).
-- [ ] 1.16 Windows integration: file association for `.pdf` (installer option), "Open with Lumora PDF", single-instance (open new files as tabs in the running window) via Tauri single-instance plugin.
-- [ ] 1.17 Document properties dialog (title, author, producer, version, page size, file size, encryption, fonts list).
-- [ ] 1.18 Settings screen: theme, page dark mode, default zoom, default view mode, scroll behaviour, language (English only for now, but all strings go through an i18n layer, e.g. `i18next`).
-- [ ] 1.19 Playwright E2E: open file, scroll, zoom, search, select text.
+- [x] 1.1 Virtualized continuous scroll of all pages (only mount pages near the viewport); correct page gaps and scroll anchoring on zoom.
+- [x] 1.2 Zoom: Ctrl+wheel, pinch on touchpads, presets (50–400%), fit width, fit page, actual size. Zoom around the cursor.
+- [x] 1.3 Low-res placeholders + tile streaming; cancel stale tile requests on fast scroll.
+- [x] 1.4 View modes: single page, continuous, two-page (with/without cover page); rotate view (doesn't modify file).
+- [x] 1.5 Thumbnails sidebar (virtualized), click to navigate, current page highlighted.
+- [x] 1.6 Outline/bookmarks panel from the PDF outline; click to navigate.
+- [x] 1.7 Page navigation: page number input, Ctrl+G, PageUp/Down, Home/End.
+- [x] 1.8 Text layer: `page_text` returns chars with boxes; selection by drag (line/word/paragraph with double/triple click); copy to clipboard preserving reading order.
+- [x] 1.9 Find: Ctrl+F bar, match case / whole word, results list in sidebar, highlight hits on pages, next/prev.
+- [x] 1.10 Links: internal links navigate; external links open in the browser **after a confirmation dialog**.
+- [x] 1.11 Tabs: multiple documents, reorder tabs, middle-click close, confirm on unsaved changes.
+- [x] 1.12 Recent files (SQLite via `lumora-store`), remember last page + zoom per file; home screen.
+- [x] 1.13 Password-protected PDFs: password dialog, retry.
+- [x] 1.14 Page dark mode (renderer-side) + UI themes.
+- [x] 1.15 Print: render pages to the OS print dialog (Windows: via WebView print of rendered pages or native print API — pick the approach that keeps quality at 300 dpi; record decision).
+- [x] 1.16 Windows integration: file association for `.pdf` (installer option), "Open with Lumora PDF", single-instance (open new files as tabs in the running window) via Tauri single-instance plugin.
+- [x] 1.17 Document properties dialog (title, author, producer, version, page size, file size, encryption, fonts list).
+- [x] 1.18 Settings screen: theme, page dark mode, default zoom, default view mode, scroll behaviour, language (English only for now, but all strings go through an i18n layer, e.g. `i18next`).
+- [x] 1.19 Playwright E2E: open file, scroll, zoom, search, select text.
 
 **Acceptance criteria**
 - 500-page text PDF: first page visible < 1 s, scrolling at ~60 fps on a mid-range laptop, memory < 600 MB.
@@ -374,7 +374,28 @@ Status legend: `- [ ]` todo · `- [x]` done. Each phase lists **acceptance crite
 - No crash across the whole test corpus (automated "open + render all pages" test).
 
 **Progress log**
-- _(add entries here)_
+- 2026-10-09 — Groundwork: engine gained text runs, per-page search, outline (cycle-safe), links, properties, Page dark mode and cancellable tiles (`render_tile_if`); `lumora-jobs` job runner; `lumora-core` whole-document search; i18next set up first so all new UI strings go through it (task 1.18).
+- 2026-10-09 — 1.1: pure `layout.ts` (rows, spreads, rotation, binary-search visibility, fit zooms, zoom anchors); `DocumentView` mounts only pages within one screen of the viewport, keeps the centre/cursor point fixed across zoom/layout changes, and handles go-to-page requests; `PageView` draws only visible tiles (+384 px prefetch) and stretches old tiles during zoom gestures. Measured on the 250-page corpus file (debug build): first page 0.6 s, 2–3 pages mounted.
+- 2026-10-09 — 1.2: Ctrl+wheel / touchpad pinch (WebView2 reports it as Ctrl+wheel) zoom around the cursor, preset menu (50–400%, fit width, fit page), fit buttons in the View toolbar, Ctrl+0/1/2. Verified in the app: point under the cursor stays put (exact vertically; horizontally while the page is wider than the window).
+- 2026-10-09 — 1.3: one-tile low-res placeholder under every page; UI reports mounted pages (`set_visible_pages`) and queued tiles of other pages are skipped (204, no-store) — only when a *newer* report leaves the page out, so pages that just scrolled in are never dropped; tiles retry if skipped while visible. Measured: a fling over ~90 pages skipped 600–770 queued tiles; jumps to far pages show sharp tiles in ~0.5 s (debug build).
+- 2026-10-09 — 1.4: Single / Continuous / Two-page (+ cover page on its own) in the View toolbar; single-page mode turns pages when the wheel passes the page edge; view rotation (Ctrl+Shift+= / Ctrl+Shift+-) rotates the page content with CSS in 90° steps (pixel-exact, tiles reused) without touching the file. Verified in the app incl. pages with /Rotate.
+- 2026-10-09 — 1.5: left sidebar (248 px, design tokens) with tab row and "Pages" header; virtualized thumbnail column (only visible ±1 screen mounted; `lumora://thumb` at device resolution); click navigates; current page outlined in brand and followed while scrolling; main toolbar with sidebar toggle (F4), document title and the View group tab.
+- 2026-10-09 — 1.6: `get_outline` command; Outline sidebar tab with a collapsible tree (role=tree, aria-level/expanded); entries go to their page, entries without a target are disabled; circular outlines are cut by the engine.
+- 2026-10-09 — 1.7: page number field in the zoom bar (Enter goes, Esc returns focus, Ctrl+G focuses it); PageUp/PageDown step a page (a spread in two-page), Home/End first/last, ←/→ turn pages in single and two-page layouts; keys typed into fields, menus and lists are ignored.
+- 2026-10-09 — 1.8: `get_page_text` command; transparent text layer per mounted page (runs stretched to PDFium's widths, fetched after 120 ms on screen, 200-page cache); lines and paragraphs grouped from run geometry; drag/double-click/triple-click (paragraph) selection; copy rebuilds spaces, line breaks and page breaks. Verified aligned at 0° and 90° view rotation.
+- 2026-10-09 — 1.9: `start_search`/`cancel_search` commands run `lumora-core::Searches` (one job per document, new search cancels the old) and stream `SearchProgressEvent` batches; find bar (Ctrl+F, Enter/Shift+Enter, F3, Esc, match case, whole words), page highlights with a stronger current match, virtualized results tab in the sidebar. 250-page document with 7,500 matches: all found ~0.66 s after typing stops.
+- 2026-10-09 — 1.10: `get_page_links` command and a link layer per page (internal links go to their page); web/email links open only after a confirmation dialog, through `open_external_link`, which allows http, https and mailto only (checked again in Rust). New deps: `tauri-plugin-opener`, `@radix-ui/react-alert-dialog` (both MIT).
+- 2026-10-09 — 1.11: documents store holds every open document in tab order; tab strip with drag-to-reorder (pointer events), middle-click and button close, Ctrl+Tab / Ctrl+PageUp/PageDown, arrow keys and Ctrl+Shift+PageUp/PageDown on a focused tab; opening a file that is already open switches to its tab; each document keeps its scroll position across tab switches; closing a document with unsaved changes asks first (the dirty flag is set by Phase 2 edits).
+- 2026-10-09 — 1.12: `lumora-store` (rusqlite, bundled) with `user_version` migrations; `open_document` records the file and returns its saved view (page, zoom, zoom mode), which the viewer restores; the view is saved 1 s after it changes and on close; home screen lists up to 50 recent files (name, folder, opened, pages; missing files marked; remove from list).
+- 2026-10-09 — 1.13: `open_document` takes an optional password (never logged or stored); a protected file opens a password dialog instead of an error notice, a wrong password shows an inline error and clears the field, Cancel abandons the open. Checked with `encrypted.pdf` in the app.
+- 2026-10-09 — 1.14: Page dark mode toggle (moon, View toolbar) stored in settings; tiles are requested with `dark=1` and recoloured in Rust with images left untouched; new `paper-dark` token for the page background while tiles load. UI themes (light/dark/system) from Phase 0 verified with the viewer: pages stay white in the dark theme.
+- 2026-10-09 — 1.15: Print dialog (Ctrl+P, toolbar): all / current / page range; pages are rendered whole at 300 dpi (`render_page`, `lumora://…/print/…`, capped at 8192 px per edge), placed in a print-only container and printed through the system dialog; progress with Cancel, failure message per page. Release build: ~90 ms per Letter page (render + PNG). Ctrl+P never prints the app UI.
+- 2026-10-09 — 1.16: `.pdf` file association in the NSIS bundle (Viewer role, so Lumora appears in Open with); `tauri-plugin-single-instance` forwards a second launch's PDF arguments to the running window (`OpenFilesEvent`) and focuses it; startup arguments are opened via `take_startup_files`. Verified a second launch with a relative path opens a tab and exits in ~150 ms. The installer itself was not run (it changes the registry).
+- 2026-10-09 — 1.17: `get_properties` command (engine properties + file size); Document properties dialog (Ctrl+D, info button) with file, metadata, dates in the user's locale, version, pages, current page size with paper name, encryption, forms and the font list (embedded or not; sampled pages noted). Shared `Dialog` component and one `useDialogStore` for app dialogs.
+- 2026-10-09 — 1.18: Settings dialog (Home button, toolbar gear, Ctrl+,): theme, page dark mode, zoom and page layout for new documents, mouse wheel (scroll, or zoom with Ctrl to scroll), language (English; strings already go through i18next). Settings are stored in SQLite (`settings` table, schema 2) and injected into the main window before it loads, so the first paint uses the saved theme; verified across an app restart with localStorage cleared.
+- 2026-10-09 — 1.15 follow-up: one Lumora print window instead of our page picker followed by the Edge print preview: printer (Windows list, default first), copies, portrait/landscape, pages (all, current, odd, even, range), color or black and white, both sides, sheet count and a live preview; Print sends the 300 dpi pages straight to the printer through WebView2's print API with those settings (no second window). "Print using system dialog" remains for anything else. Pages are fitted to the paper.
+- 2026-10-09 — 1.19: `tests/e2e` (Playwright): `pnpm build:e2e` builds a debug app with its own identifier (`com.lumora.pdf.e2e`) into `target/e2e`; each test launches it with a corpus PDF on the command line and drives the WebView2 over DevTools — open, scroll (virtualization), zoom, find, select + copy text. 5/5 pass (~20 s); added to CI. The corpus test now renders every page and reads text/links/outline/properties of every file.
+- 2026-10-09 — Acceptance (debug E2E build, so pessimistic; 500-page and 120 MB files from `generate-corpus.mjs --large`): 500-page text PDF first page 0.4–0.9 s after the open request ✅, scrolling 60 fps (p95 frame 18 ms) ✅; search for a match on page 499 (scanning the whole document) ~0.7 s, common word first hits ~0.23 s ✅; 120 MB scanned PDF opens in 0.8–1.5 s and scrolls at 60 fps (worst frame 35 ms), the UI never blocks ✅; the whole corpus opens and renders every page without a crash ✅. Memory after scrolling 500 pages: 464–505 MB private (✅ under 600 MB) but 650–708 MB summed working set (❌). WebView2 alone is ~410 MB working set / ~195 MB private before a document opens; Lumora's Rust process is ~40 MB; the growth is the WebView2 GPU process's decoded-image cache (~100 → ~300 MB). Follow-up: measure the release build and cap the GPU image cache (fewer or larger tiles, or WebView2 memory flags).
 
 ---
 
@@ -637,6 +658,25 @@ Do these **in this order**; editing existing text is last because it is the hard
 | 2026-10-09 | TS bindings are generated by a Rust unit test (`pnpm gen:ipc`) and committed; CI fails if they drift | Deterministic, no need to launch the app to regenerate |
 | 2026-10-09 | Windows app manifest embedded via linker args for all targets (`build.rs`) | tauri-build embeds it in binaries only, so test executables linking Tauri crash with STATUS_ENTRYPOINT_NOT_FOUND |
 | 2026-10-09 | `cargo deny` ignores RUSTSEC-2024-0436 (`paste`) | Archived build-time macro crate pulled in by specta (required by tauri-specta); no runtime code |
+| 2026-10-09 | 100% zoom = actual size at 96 dpi (1 pt = 4/3 CSS px) | Matches Acrobat and other viewers; Phase 0 used 1 pt = 1 CSS px |
+| 2026-10-09 | Default zoom mode "auto" = fit width, capped at 125% | Fills small windows without giant pages on large screens (pdf.js behaviour) |
+| 2026-10-09 | Page dark mode recolours tiles in Rust (luma inversion, hue kept) except image areas, instead of PDFium's colour-scheme render | That PDFium call is only reachable through raw `unsafe` bindings, which the workspace forbids; post-processing keeps images natural as required |
+| 2026-10-09 | `page_text` returns PDFium text runs (segments with boxes) rather than per-character boxes | Far smaller IPC payloads; the DOM text layer needs runs, and character quads for Phase 2 markup can come from DOM ranges or a later per-char call |
+| 2026-10-09 | View rotation shortcuts are Ctrl+Shift+= / Ctrl+Shift+- | Matches Acrobat; Ctrl+R would reload the WebView |
+| 2026-10-09 | The text layer handles copy itself (spaces from run gaps, 
+ per line, blank line per page) and triple-click selects a paragraph found from line gaps | Absolutely positioned spans make the browser run lines together and treat each run as its own paragraph |
+| 2026-10-09 | Search results stream to the UI as events tagged with a search id; the UI buffers events that arrive before `start_search` returns and drops other ids | The job starts emitting before the command reply, and a cancelled search can still send its last batch |
+| 2026-10-09 | External links are opened from Rust (`tauri-plugin-opener`, no JS permission) and only for http, https and mailto | Other schemes (file:, custom app protocols) could launch programs; keeping the check in Rust means the webview can't bypass it |
+| 2026-10-09 | Keep the native window title bar; the tab strip is its own row above the toolbar | A custom title bar (as in the mockup) needs our own window controls, snap layouts and drag regions; it can be done later without changing the tab code |
+| 2026-10-09 | Only the active tab's viewer is mounted; switching tabs saves and restores the page point at the viewport centre | Keeps memory and tile work proportional to one document; a page anchor survives zoom and window size changes, unlike a raw scroll offset |
+| 2026-10-09 | The database lives at `<app local data>/lumora.db` (WAL); if it can't be opened the app runs without recents instead of failing | Remembering files is a convenience; it must never stop a PDF from opening |
+| 2026-10-09 | Page dark mode is one app-wide setting (not per document), and thumbnails keep the original page colours | Readers switch it for their environment, not per file; thumbnails stay recognisable as the printed page |
+| 2026-10-09 | Print by rendering each page at 300 dpi in Rust and printing the images through the WebView's print dialog | Native printing (PDFium into a printer DC, or WebView2's COM print API) needs raw FFI, which the workspace forbids (`unsafe_code = deny`); this keeps 300 dpi quality and the OS dialog. Limits: text is printed as images, and very long jobs hold all page images in memory (~1 MB per page) — revisit with a native path later |
+| 2026-10-09 | The installer registers Lumora as a PDF handler (Open with) but does not make itself the default | Windows 10/11 only lets the user choose the default app; registering as a handler is the supported way and needs no installer checkbox |
+| 2026-10-09 | UI settings are one JSON object in SQLite, injected as `window.__LUMORA_SETTINGS__` by an initialization script; the main window is created in code (`create: false`) to add it | Reading settings asynchronously would flash the wrong theme; injection keeps SQLite the single source of truth with synchronous reads. localStorage stays as a fallback if the database can't be opened |
+| 2026-10-09 | E2E tests drive the real app over WebView2's DevTools protocol (Playwright `connectOverCDP`) using a debug build with its own identifier; files are opened through the command line | tauri-driver/WebDriver support for WebView2 on Windows is limited; DevTools is what WebView2 exposes, needs no browser download, and the separate identifier keeps tests away from an installed Lumora and its data |
+| 2026-10-09 | Approved by the owner: `unsafe` is allowed in exactly one module, `apps/desktop/src-tauri/src/printing/win.rs` (Windows printer list via winspool, WebView2 `ICoreWebView2_16::Print` with print settings); the workspace keeps `unsafe_code = "deny"` everywhere else | A single themed print window needs the printer list and silent printing with settings, which only these Windows APIs provide; uses the `webview2-com`/`windows` versions Tauri already ships, so nothing new is bundled |
+| 2026-10-09 | PageUp/PageDown move a whole page (or spread) in every layout; Space and the arrow keys still scroll by screen/line in the continuous layout | The plan lists them as page navigation; it makes them predictable across layouts, and screen-wise scrolling stays one key away |
 | _(Claude Code: add new decisions here)_ | | |
 
 ---

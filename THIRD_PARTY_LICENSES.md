@@ -36,6 +36,10 @@ LLVM libc (Apache-2.0 WITH LLVM-exception). The full notices ship with the app i
 | `lru` | Tile cache | MIT |
 | `tauri-specta`, `specta`, `specta-typescript` | Typed IPC and generated TypeScript bindings | MIT |
 | `tauri-plugin-dialog` | Native open-file dialog | MIT OR Apache-2.0 |
+| `rusqlite` (feature `bundled`, via `libsqlite3-sys`) | Local database: recent files and saved views | MIT; bundled SQLite source is public domain |
+| `tauri-plugin-single-instance` | One window: later launches pass their files to it | MIT OR Apache-2.0 |
+| `webview2-com`, `windows` (Windows only; already used by Tauri) | Printer list and printing with settings from Lumora's print window | MIT OR Apache-2.0 |
+| `tauri-plugin-opener` | Opening confirmed web and email links in the default app | MIT OR Apache-2.0 |
 
 ## JavaScript packages (direct dependencies)
 
@@ -44,9 +48,10 @@ LLVM libc (Apache-2.0 WITH LLVM-exception). The full notices ship with the app i
 | `@tauri-apps/api`, `@tauri-apps/cli` | Tauri frontend API and CLI | MIT OR Apache-2.0 |
 | `@tauri-apps/plugin-dialog` | Native open-file dialog | MIT OR Apache-2.0 |
 | `react`, `react-dom` | UI | MIT |
-| `@radix-ui/react-slot`, `@radix-ui/react-tooltip`, `@radix-ui/react-toggle-group` | Accessible UI primitives | MIT |
+| `@radix-ui/react-slot`, `@radix-ui/react-tooltip`, `@radix-ui/react-toggle-group`, `@radix-ui/react-dropdown-menu`, `@radix-ui/react-alert-dialog`, `@radix-ui/react-dialog` | Accessible UI primitives | MIT |
 | `lucide-react` | Icons | ISC |
 | `zustand` | UI state | MIT |
+| `i18next`, `react-i18next` | UI strings (i18n layer) | MIT |
 | `@fontsource/newsreader` | Newsreader font files (bundled, brand moments only) | OFL-1.1 (approved for fonts) |
 | `vite`, `@vitejs/plugin-react` | Build tool | MIT |
 | `typescript` | Type checking | Apache-2.0 |
@@ -60,6 +65,7 @@ LLVM libc (Apache-2.0 WITH LLVM-exception). The full notices ship with the app i
 | `eslint`, `@eslint/js`, `typescript-eslint`, `globals` | Linting | MIT |
 | `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh` | React lint rules | MIT |
 | `prettier` | Formatting | MIT |
+| `@playwright/test` | End-to-end tests (`tests/e2e`) | Apache-2.0 |
 | `vitest`, `jsdom` | Unit tests | MIT |
 | `@testing-library/react`, `@testing-library/dom` | Component tests | MIT |
 | `cargo-deny` | License and advisory checks | MIT OR Apache-2.0 |

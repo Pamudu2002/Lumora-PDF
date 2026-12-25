@@ -21,6 +21,7 @@
   --color-surface-sunken: var(--surface-sunken);
   --color-surface-raised: var(--surface-raised);
   --color-paper: var(--paper);
+  --color-paper-dark: var(--paper-dark);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-ink: var(--ink);
@@ -42,6 +43,8 @@
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-scrim: var(--scrim);
+  --color-search-hit: var(--search-hit);
+  --color-search-hit-active: var(--search-hit-active);
 
   --font-*: initial;
   --font-ui: var(--font-ui);
@@ -121,6 +124,43 @@
 
   ::selection {
     background: var(--text-selection);
+  }
+}
+
+/* Printing (task 1.15): only the rendered page images in #lumora-print are printed. */
+@media screen {
+  #lumora-print {
+    display: none;
+  }
+}
+
+@media print {
+  @page {
+    margin: 0;
+  }
+
+  html,
+  body {
+    height: auto;
+    overflow: visible;
+    background: #fff;
+  }
+
+  body > :not(#lumora-print) {
+    display: none !important;
+  }
+
+  /* Each page is fitted to the paper (viewport units are the page box when printing). */
+  #lumora-print img {
+    display: block;
+    width: 100vw !important;
+    height: 100vh !important;
+    object-fit: contain;
+    break-after: page;
+  }
+
+  #lumora-print img:last-child {
+    break-after: auto;
   }
 }
 

@@ -7,15 +7,59 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
-	/**  Opens the PDF at `path` and returns what the UI needs to show it. */
-	openDocument: (path: string) => typedError<DocSummary, AppError>(__TAURI_INVOKE("open_document", { path })),
+	/**
+	 *  Opens the PDF at `path` (with `password` for a protected file), adds it to the recent files
+	 *  and returns what the UI needs to show it. The password is never logged or stored.
+	 */
+	openDocument: (path: string, password: string | null) => typedError<OpenedDocument, AppError>(__TAURI_INVOKE("open_document", { path, password })),
 	/**  Closes a document and drops its cached tiles. */
 	closeDocument: (docId: number) => typedError<null, AppError>(__TAURI_INVOKE("close_document", { docId })),
+	/**
+	 *  Tells the renderer which pages are mounted. Tiles already queued for other pages are skipped,
+	 *  so fast scrolling doesn't leave a backlog of renders nobody will see.
+	 */
+	setVisiblePages: (docId: number, pages: number[]) => typedError<null, AppError>(__TAURI_INVOKE("set_visible_pages", { docId, pages })),
+	/**  The document outline (bookmarks); empty when the document has none. */
+	getOutline: (docId: number) => typedError<OutlineItem[], AppError>(__TAURI_INVOKE("get_outline", { docId })),
+	/**  The text runs of one page with their positions, for the selectable text layer. */
+	getPageText: (docId: number, page: number) => typedError<PageText, AppError>(__TAURI_INVOKE("get_page_text", { docId, page })),
+	/**  The links on one page: areas that go to another page or to a URL. */
+	getPageLinks: (docId: number, page: number) => typedError<PageLink[], AppError>(__TAURI_INVOKE("get_page_links", { docId, page })),
+	/**  Facts about a document for the Document properties dialog. */
+	getProperties: (docId: number) => typedError<DocumentProperties, AppError>(__TAURI_INVOKE("get_properties", { docId })),
+	/**  Opens a link from a document in the default browser or mail app. The UI asks the user first. */
+	openExternalLink: (url: string) => typedError<null, AppError>(__TAURI_INVOKE("open_external_link", { url })),
+	/**  Recently opened files, newest first. Empty when the database is unavailable. */
+	listRecentFiles: () => typedError<RecentEntry[], AppError>(__TAURI_INVOKE("list_recent_files")),
+	/**  Takes a file off the recent list. */
+	removeRecentFile: (path: string) => typedError<null, AppError>(__TAURI_INVOKE("remove_recent_file", { path })),
+	/**  Remembers the page and zoom of an open document, to restore them next time. */
+	saveView: (path: string, view: SavedView) => typedError<null, AppError>(__TAURI_INVOKE("save_view", { path, view })),
+	/**  The PDFs Lumora was started with. Returns them once; later calls return nothing. */
+	takeStartupFiles: () => __TAURI_INVOKE<string[]>("take_startup_files"),
+	/**  Saves the UI settings (a JSON object). */
+	saveSettings: (json: string) => typedError<null, AppError>(__TAURI_INVOKE("save_settings", { json })),
+	/**  The printers installed for this user, the default one first. */
+	listPrinters: () => typedError<PrinterInfo[], AppError>(__TAURI_INVOKE("list_printers")),
+	/**
+	 *  Prints the pages the UI has laid out for printing, with the user's settings, without showing
+	 *  the system print dialog. Waits until the printer has the job.
+	 */
+	printPages: (job: PrintJob) => typedError<PrintOutcome, AppError>(__TAURI_INVOKE("print_pages", { job })),
+	/**
+	 *  Starts searching a document for `query`, beginning at `start_page` and wrapping around.
+	 *  Cancels the document's previous search. Results arrive as [`SearchProgressEvent`]s.
+	 */
+	startSearch: (docId: number, query: string, options: SearchOptions, startPage: number) => typedError<number, AppError>(__TAURI_INVOKE("start_search", { docId, query, options, startPage })),
+	/**  Stops the document's running search, if any. */
+	cancelSearch: (docId: number) => typedError<null, AppError>(__TAURI_INVOKE("cancel_search", { docId })),
 };
 
 /** Events */
 export const events = {
 	appErrorEvent: makeEvent<AppErrorEvent>("app-error-event"),
+	openFilesEvent: makeEvent<OpenFilesEvent>("open-files-event"),
+	searchProgressEvent: makeEvent<SearchProgressEvent>("search-progress-event"),
 };
 
 /* Types */
@@ -52,6 +96,38 @@ export type DocInfo = {
 	pdfVersion: string,
 };
 
+/**  Facts for the Document properties dialog. */
+export type DocProperties = {
+	/**  Title. */
+	title: string | null,
+	/**  Author. */
+	author: string | null,
+	/**  Subject. */
+	subject: string | null,
+	/**  Keywords. */
+	keywords: string | null,
+	/**  The application that created the original document. */
+	creator: string | null,
+	/**  The application that produced the PDF. */
+	producer: string | null,
+	/**  Creation date, `YYYY-MM-DD HH:MM` when it could be parsed. */
+	created: string | null,
+	/**  Modification date, `YYYY-MM-DD HH:MM` when it could be parsed. */
+	modified: string | null,
+	/**  PDF version, e.g. "1.7". */
+	pdfVersion: string,
+	/**  Number of pages. */
+	pageCount: number,
+	/**  True when the file is encrypted. */
+	isEncrypted: boolean,
+	/**  True when the document has form fields. */
+	hasForms: boolean,
+	/**  Fonts used on the scanned pages, sorted by name. */
+	fonts: FontInfo[],
+	/**  How many pages were scanned for fonts (large documents are sampled). */
+	fontsScannedPages: number,
+};
+
 /**  An open document as the UI sees it. */
 export type DocSummary = {
 	/**  Engine document id; used in commands and tile URLs. */
@@ -67,6 +143,23 @@ export type DocSummary = {
 	/**  Current revision (part of every tile URL). */
 	revision: number,
 };
+
+/**  Everything the Document properties dialog shows. */
+export type DocumentProperties = {
+	/**  Metadata, version, encryption and fonts from the engine. */
+	properties: DocProperties,
+	/**  Size of the file on disk in bytes, if it could be read. */
+	fileSizeBytes: number | null,
+};
+
+/**  Printing on both sides of the paper. */
+export type Duplex = 
+/**  One side only. */
+"oneSided" | 
+/**  Both sides, flipped on the long edge (like a book). */
+"longEdge" | 
+/**  Both sides, flipped on the short edge (like a notepad). */
+"shortEdge";
 
 /**  A stable, serializable error code for the UI (which picks the user-facing message). */
 export type EngineErrorKind = 
@@ -92,10 +185,63 @@ export type EngineErrorKind =
 "invalidRequest" | 
 /**  See [`EngineError::Render`]. */
 "render" | 
+/**  See [`EngineError::Cancelled`]. */
+"cancelled" | 
 /**  See [`EngineError::WorkerStopped`]. */
 "workerStopped" | 
 /**  See [`EngineError::Internal`]. */
 "internal";
+
+/**  A font used by the document. */
+export type FontInfo = {
+	/**  Font name as stored in the file. */
+	name: string,
+	/**  True when the font is embedded in the file. */
+	embedded: boolean,
+};
+
+/**  Where a link goes. */
+export type LinkTarget = 
+/**  A page in this document. */
+{ kind: "page"; 
+/**  Target page. */
+page: number } | 
+/**  A web or mail address. Opened only after the user confirms. */
+{ kind: "uri"; 
+/**  The address. */
+uri: string };
+
+/**  Sent when another launch of Lumora asks the running window to open files. */
+export type OpenFilesEvent = {
+	/**  Absolute paths of the PDFs to open. */
+	paths: string[],
+};
+
+/**  An opened document and how it was last viewed. */
+export type OpenedDocument = {
+	/**  What the UI needs to show the document. */
+	document: DocSummary,
+	/**  The page and zoom it was left at (defaults for a file not opened before). */
+	view: SavedView,
+};
+
+/**  An outline (bookmark) entry. */
+export type OutlineItem = {
+	/**  Entry title. */
+	title: string,
+	/**  Target page, if the entry points at one in this document. */
+	page: number | null,
+	/**  Nested entries. */
+	children: OutlineItem[],
+};
+
+/**  A clickable link area on a page. */
+export type PageLink = {
+	/**  The clickable area. */
+	rect: Rect,
+	/**  Where it goes. */
+	target: LinkTarget,
+};
 
 /**  A page's display size in PDF points (1/72 inch), with the page's /Rotate already applied. */
 export type PageSize = {
@@ -103,6 +249,141 @@ export type PageSize = {
 	widthPt: number | null,
 	/**  Height as displayed. */
 	heightPt: number | null,
+};
+
+/**  The text of one page, in reading order. */
+export type PageText = {
+	/**  Text runs; consecutive runs on different lines are separated by a line break when copied. */
+	runs: TextRun[],
+};
+
+/**  The user's choices in the print dialog. */
+export type PrintJob = {
+	/**  Printer name, from [`list_printers`]. */
+	printer: string,
+	/**  Number of copies (1–999). */
+	copies: number,
+	/**  Landscape paper instead of portrait. */
+	landscape: boolean,
+	/**  Colour, or black and white when false. */
+	color: boolean,
+	/**  Both sides of the paper. */
+	duplex: Duplex,
+};
+
+/**  How a print job ended. */
+export type PrintOutcome = 
+/**  Sent to the printer. */
+"printed" | 
+/**  The printer is offline, missing or out of reach. */
+"printerUnavailable" | 
+/**  Something else went wrong (details are in the log). */
+"failed";
+
+/**  A printer the user can choose. */
+export type PrinterInfo = {
+	/**  Name as Windows shows it (also how it is chosen when printing). */
+	name: string,
+	/**  The Windows default printer. */
+	isDefault: boolean,
+};
+
+/**  A recent file and whether it is still there. */
+export type RecentEntry = {
+	/**  The file as last opened. */
+	file: RecentFile,
+	/**  False when the file has been moved or deleted since. */
+	exists: boolean,
+};
+
+/**  A recently opened file. */
+export type RecentFile = {
+	/**  Full path, as last opened. */
+	path: string,
+	/**  File name for display. */
+	fileName: string,
+	/**  Pages when last opened. */
+	pageCount: number,
+	/**  When it was last opened, in milliseconds since the Unix epoch. */
+	lastOpenedMs: number | null,
+	/**  How it was last viewed. */
+	view: SavedView,
+};
+
+/**  A rectangle in display points. */
+export type Rect = {
+	/**  Left edge. */
+	x: number | null,
+	/**  Top edge. */
+	y: number | null,
+	/**  Width. */
+	width: number | null,
+	/**  Height. */
+	height: number | null,
+};
+
+/**  How a document was last viewed, restored when it is opened again. */
+export type SavedView = {
+	/**  Zero-based page the reader was on. */
+	page: number,
+	/**  Zoom factor (1 = 100%), if one was saved. */
+	zoom: number | null,
+	/**  Zoom mode ("custom", "fitWidth", "fitPage", "auto"), if one was saved. */
+	zoomMode: string | null,
+};
+
+/**  One search match. */
+export type SearchHit = {
+	/**  The page the match is on. */
+	page: number,
+	/**  Highlight rectangles (one per line the match spans). */
+	rects: Rect[],
+	/**  Text around the match, for the results list. */
+	snippet: string,
+	/**  Where the match starts in `snippet`, in characters. */
+	matchStart: number,
+	/**  Length of the match in `snippet`, in characters. */
+	matchLen: number,
+};
+
+/**  How to match a search query. */
+export type SearchOptions = {
+	/**  Match upper/lower case exactly. */
+	matchCase: boolean,
+	/**  Only match whole words. */
+	wholeWord: boolean,
+};
+
+/**  A batch of search progress. */
+export type SearchProgress = {
+	/**  New matches since the previous report. */
+	hits: SearchHit[],
+	/**  Pages searched so far. */
+	pagesSearched: number,
+	/**  Pages in the document. */
+	pageCount: number,
+	/**  True on the last report (finished, cancelled, or the match limit was reached). */
+	done: boolean,
+	/**  True when the match limit cut the search short. */
+	truncated: boolean,
+};
+
+/**  Progress of a running search: new matches since the previous event. */
+export type SearchProgressEvent = {
+	/**  The document searched. */
+	docId: number,
+	/**  The search this belongs to; events of older searches can arrive after a new one starts. */
+	searchId: number,
+	/**  Matches and counters. */
+	progress: SearchProgress,
+};
+
+/**  A run of text on one line, as PDFium groups it. */
+export type TextRun = {
+	/**  The characters, in reading order. */
+	text: string,
+	/**  Where the run is drawn. */
+	rect: Rect,
 };
 
 /* Tauri Specta runtime */
