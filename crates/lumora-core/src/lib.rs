@@ -6,6 +6,7 @@
 mod comments;
 mod documents;
 mod editing;
+mod files;
 mod history;
 mod recovery;
 mod search;
@@ -13,6 +14,7 @@ mod session;
 
 pub use comments::{Comment, CommentFormat};
 pub use documents::Documents;
+pub use files::{copy_into_place, free_path};
 pub use history::{Command, EditStatus};
 pub use recovery::{RecoverableDocument, RecoveryJournal};
 pub use search::{

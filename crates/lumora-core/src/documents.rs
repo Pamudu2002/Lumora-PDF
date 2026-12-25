@@ -96,6 +96,15 @@ impl Documents {
         self.read().get(&id).map(DocSession::revision)
     }
 
+    /// True when a file is open in Lumora. Replacing it would pull the document from under its tab.
+    pub fn is_open(&self, path: &Path) -> bool {
+        let same = |other: &Path| match (path.canonicalize(), other.canonicalize()) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => path == other,
+        };
+        self.read().values().any(|session| same(session.path()))
+    }
+
     /// Ids of all open documents.
     pub fn ids(&self) -> Vec<DocId> {
         self.read().keys().copied().collect()

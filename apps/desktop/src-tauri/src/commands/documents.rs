@@ -58,12 +58,18 @@ pub async fn close_document(state: State<'_, AppState>, doc_id: DocId) -> Result
     let documents = Arc::clone(&core.documents);
     let tiles = Arc::clone(&core.tiles);
     let journal = state.journal();
+    let copy = state
+        .compressed_folder()
+        .map(|folder| folder.join(format!("{doc_id}.pdf")));
     blocking(move || {
         documents.close(doc_id)?;
         if let Some(journal) = journal {
             journal.forget(doc_id);
         }
         tiles.forget_doc(doc_id);
+        if let Some(copy) = copy {
+            let _ = std::fs::remove_file(copy);
+        }
         Ok(())
     })
     .await

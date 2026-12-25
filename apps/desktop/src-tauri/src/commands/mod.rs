@@ -3,8 +3,10 @@
 pub mod content;
 pub mod documents;
 pub mod editing;
+pub mod files;
 pub mod links;
 pub mod os_files;
+pub mod pages;
 pub mod printing;
 pub mod recent;
 pub mod recovery;

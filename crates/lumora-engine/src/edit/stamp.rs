@@ -230,6 +230,66 @@ fn read_png(bytes: &[u8], width: u32, height: u32) -> Result<Picture, EngineErro
     })
 }
 
+/// Degrees a photo has to be turned clockwise to be upright: cameras store that in the EXIF data
+/// instead of turning the picture. Mirrored pictures don't come from cameras and are left alone.
+pub(super) fn upright_turn(bytes: &[u8]) -> i64 {
+    match exif_orientation(bytes) {
+        Some(3) => 180,
+        Some(6) => 90,
+        Some(8) => 270,
+        _ => 0,
+    }
+}
+
+fn exif_orientation(bytes: &[u8]) -> Option<u16> {
+    let mut rest = bytes.strip_prefix(b"\xff\xd8")?;
+    // The EXIF segment is one of the first; the picture itself starts at DA.
+    let tiff = loop {
+        let [0xff, marker, high, low] = *rest.first_chunk::<4>()? else {
+            return None;
+        };
+        let length = usize::from(u16::from_be_bytes([high, low])).max(2);
+        if marker == 0xda {
+            return None;
+        }
+        let segment = rest.get(4..length + 2)?;
+        if marker == 0xe1
+            && let Some(tiff) = segment.strip_prefix(b"Exif\0\0")
+        {
+            break tiff;
+        }
+        rest = rest.get(length + 2..)?;
+    };
+    let little = match tiff.first_chunk::<2>()? {
+        b"II" => true,
+        b"MM" => false,
+        _ => return None,
+    };
+    let short = |at: usize| {
+        let pair = *tiff.get(at..)?.first_chunk::<2>()?;
+        Some(if little {
+            u16::from_le_bytes(pair)
+        } else {
+            u16::from_be_bytes(pair)
+        })
+    };
+    let long = |at: usize| {
+        let four = *tiff.get(at..)?.first_chunk::<4>()?;
+        usize::try_from(if little {
+            u32::from_le_bytes(four)
+        } else {
+            u32::from_be_bytes(four)
+        })
+        .ok()
+    };
+    let directory = long(4)?;
+    let count = usize::from(short(directory)?);
+    (0..count)
+        .map(|i| directory + 2 + i * 12)
+        .find(|entry| short(*entry) == Some(0x0112))
+        .and_then(|entry| short(entry + 8))
+}
+
 struct JpegInfo {
     width: u32,
     height: u32,
@@ -276,6 +336,19 @@ fn jpeg_info(bytes: &[u8]) -> Option<JpegInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_which_way_up_a_photo_is() {
+        let mut jpeg = b"\xff\xd8\xff\xe0\0\x04ab\xff\xe1\0\x22Exif\0\0II*\0\x08\0\0\0".to_vec();
+        // One entry: orientation, a short, one value, 6.
+        jpeg.extend([1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]);
+        jpeg.extend(b"\xff\xda\0\x02");
+        assert_eq!(upright_turn(&jpeg), 90);
+        for cut in 0..jpeg.len() {
+            let _ = upright_turn(&jpeg[..cut]);
+        }
+        assert_eq!(upright_turn(b"\x89PNG\r\n\x1a\n"), 0);
+    }
 
     #[test]
     fn reads_jpeg_headers_and_rejects_junk() {

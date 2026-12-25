@@ -1,11 +1,12 @@
 //! App state shared by commands and the `lumora://` protocol.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use lumora_core::{Documents, RecoveryJournal, Searches};
 use lumora_engine::{EngineErrorKind, PdfEngine, PdfiumEngine, PdfiumLibrary};
+use lumora_jobs::RunningJobs;
 use lumora_render::{ImageFormat, TileCache, TileService};
 use lumora_store::Store;
 use tauri::Manager;
@@ -32,6 +33,10 @@ pub struct AppState {
     store: Option<Arc<Store>>,
     /// Unsaved changes, kept in case of a crash. None without a data folder or an engine.
     journal: Option<Arc<RecoveryJournal>>,
+    /// Merges, splits and the like that are running.
+    jobs: RunningJobs,
+    /// Where smaller copies wait until they are saved.
+    compressed_folder: Option<PathBuf>,
 }
 
 impl AppState {
@@ -65,6 +70,8 @@ impl AppState {
             core,
             store: open_store(app),
             journal,
+            jobs: RunningJobs::default(),
+            compressed_folder: compressed_folder(app),
         }
     }
 
@@ -76,6 +83,16 @@ impl AppState {
     /// The local database, if it opened.
     pub fn store(&self) -> Option<Arc<Store>> {
         self.store.clone()
+    }
+
+    /// Merges, splits and the like that are running.
+    pub fn jobs(&self) -> &RunningJobs {
+        &self.jobs
+    }
+
+    /// The folder for compressed copies that aren't saved yet.
+    pub fn compressed_folder(&self) -> Option<&Path> {
+        self.compressed_folder.as_deref()
     }
 
     /// The core, or the reason it is unavailable.
@@ -109,6 +126,17 @@ fn keep_changes(journal: Arc<RecoveryJournal>) -> Option<()> {
         .inspect_err(|err| tracing::warn!(%err, "unsaved changes can't be kept for recovery"))
         .ok()
         .map(drop)
+}
+
+/// The folder for compressed copies, emptied of what a crash may have left there.
+fn compressed_folder(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let folder = app.path().app_local_data_dir().ok()?.join("compressed");
+    if let Err(err) = std::fs::remove_dir_all(&folder)
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(%err, "could not remove old compressed copies");
+    }
+    Some(folder)
 }
 
 /// Opens `lumora.db` in the app's local data folder.

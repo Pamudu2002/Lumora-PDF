@@ -10,6 +10,7 @@ mod content;
 mod edit;
 mod engine;
 mod error;
+mod pages;
 mod pdfium;
 mod types;
 
@@ -24,6 +25,10 @@ pub use content::{
 pub use edit::{ObjectPatch, picture_size};
 pub use engine::{Applied, PdfEngine, StillNeeded, UnsavedChanges};
 pub use error::{EngineError, EngineErrorKind};
+pub use pages::{
+    CompressPreset, Compressed, Margins, PageOp, Part, PartSource, Piece, Progress, SplitBy,
+    SplitGroup,
+};
 pub use pdfium::{PdfiumEngine, PdfiumLibrary};
 pub use types::{
     DocId, DocInfo, MAX_PAGE_IMAGE_PX, MAX_SCALE, MAX_TILE_SIZE, MIN_SCALE, OpenOptions, PageIndex,

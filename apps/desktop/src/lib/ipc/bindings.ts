@@ -49,6 +49,35 @@ export const commands = {
 	saveDocument: (docId: number) => typedError<EditStatus, AppError>(__TAURI_INVOKE("save_document", { docId })),
 	/**  Saves the document with its changes as a new file, which it belongs to from then on. */
 	saveDocumentAs: (docId: number, path: string) => typedError<SavedAs, AppError>(__TAURI_INVOKE("save_document_as", { docId, path })),
+	/**  Changes the pages of a document, as one step for undo. */
+	editPages: (docId: number, edit: PageEdit) => typedError<PagesOutcome, AppError>(__TAURI_INVOKE("edit_pages", { docId, edit })),
+	/**  Stops a job. The command that started it then fails with `cancelled`. */
+	cancelJob: (jobId: number) => __TAURI_INVOKE<void>("cancel_job", { jobId }),
+	/**
+	 *  Looks into a PDF or picture file without opening it in a tab. Fails with `passwordRequired` or
+	 *  `wrongPassword` for protected files.
+	 */
+	inspectFile: (path: string, password: string | null) => typedError<FileSummary, AppError>(__TAURI_INVOKE("inspect_file", { path, password })),
+	/**  Puts files together as one new PDF. */
+	mergeFiles: (jobId: number, parts: MergePart[], target: string) => typedError<null, AppError>(__TAURI_INVOKE("merge_files", { jobId, parts, target })),
+	/**  Writes pages of a document, in the given order, to a new PDF. */
+	extractPages: (jobId: number, docId: number, pages: number[], target: string) => typedError<null, AppError>(__TAURI_INVOKE("extract_pages", { jobId, docId, pages, target })),
+	/**  The files a document would be split into. */
+	planSplit: (docId: number, by: SplitBy) => typedError<SplitGroup[], AppError>(__TAURI_INVOKE("plan_split", { docId, by })),
+	/**
+	 *  Splits a document into new files in `folder`. Existing files are never replaced. Returns the
+	 *  new files.
+	 */
+	splitDocument: (jobId: number, docId: number, files: SplitFile[], folder: string) => typedError<string[], AppError>(__TAURI_INVOKE("split_document", { jobId, docId, files, folder })),
+	/**
+	 *  Makes a smaller copy of a document and keeps it until [`save_compressed`] or
+	 *  [`discard_compressed`].
+	 */
+	compressDocument: (jobId: number, docId: number, preset: CompressPreset) => typedError<Compressed, AppError>(__TAURI_INVOKE("compress_document", { jobId, docId, preset })),
+	/**  Saves the smaller copy where the user wants it. */
+	saveCompressed: (docId: number, target: string) => typedError<null, AppError>(__TAURI_INVOKE("save_compressed", { docId, target })),
+	/**  Deletes the smaller copy. */
+	discardCompressed: (docId: number) => typedError<null, AppError>(__TAURI_INVOKE("discard_compressed", { docId })),
 	/**  The documents with changes left behind by an earlier session. */
 	listRecoverable: () => typedError<RecoverableDocument[], AppError>(__TAURI_INVOKE("list_recoverable")),
 	/**  Puts left-behind changes back into their document, which was just opened as `doc_id`. */
@@ -86,6 +115,7 @@ export const commands = {
 /** Events */
 export const events = {
 	appErrorEvent: makeEvent<AppErrorEvent>("app-error-event"),
+	jobProgressEvent: makeEvent<JobProgressEvent>("job-progress-event"),
 	openFilesEvent: makeEvent<OpenFilesEvent>("open-files-event"),
 	searchProgressEvent: makeEvent<SearchProgressEvent>("search-progress-event"),
 };
@@ -290,6 +320,29 @@ export type CommentFormat =
 /**  The format PDF programs exchange comments in. */
 "xfdf";
 
+/**  How far compressing goes. */
+export type CompressPreset = 
+/**  Pictures stay sharp in print (300 dpi). */
+"highQuality" | 
+/**  Good on screen and in most prints (150 dpi). */
+"balanced" | 
+/**  For sending by email (96 dpi). */
+"smallest";
+
+/**  What compressing achieved. */
+export type Compressed = {
+	/**  Size before, in bytes. */
+	before: number,
+	/**  Size after. */
+	after: number,
+	/**  Pictures made smaller. */
+	pictures: number,
+	/**  Fonts reduced to the characters in use. */
+	fonts: number,
+	/**  Digital signatures removed: they can't stay valid in a changed file. */
+	signatures: number,
+};
+
 /**  Facts about an open document. */
 export type DocInfo = {
 	/**  Number of pages. */
@@ -389,6 +442,8 @@ export type EditStatus = {
 	canUndo: boolean,
 	/**  True when there is something to redo. */
 	canRedo: boolean,
+	/**  The display size of every page, when their number, order or sizes may have changed. */
+	pageSizes: PageSize[] | null,
 };
 
 /**  A stable, serializable error code for the UI (which picks the user-facing message). */
@@ -428,12 +483,32 @@ export type EngineErrorKind =
 /**  See [`EngineError::Internal`]. */
 "internal";
 
+/**  What a file that can be merged or inserted holds. */
+export type FileSummary = {
+	/**  Its pages; one for a picture. */
+	pageCount: number,
+	/**  True for a picture. */
+	isPicture: boolean,
+	/**  Its size in bytes. */
+	fileSize: number | null,
+};
+
 /**  A font used by the document. */
 export type FontInfo = {
 	/**  Font name as stored in the file. */
 	name: string,
 	/**  True when the font is embedded in the file. */
 	embedded: boolean,
+};
+
+/**  How far a job is. */
+export type JobProgressEvent = {
+	/**  The number the UI gave the job. */
+	jobId: number,
+	/**  Steps done. */
+	done: number,
+	/**  Steps in total. */
+	total: number,
 };
 
 /**  The shape at an end of a line. */
@@ -470,6 +545,18 @@ page: number } |
 /**  The address. */
 uri: string };
 
+/**  Distances from the edges of a page as displayed, in points. */
+export type Margins = {
+	/**  From the left edge. */
+	left: number | null,
+	/**  From the top edge. */
+	top: number | null,
+	/**  From the right edge. */
+	right: number | null,
+	/**  From the bottom edge. */
+	bottom: number | null,
+};
+
 /**  The four kinds of text markup. */
 export type MarkupStyle = 
 /**  A colored background. */
@@ -480,6 +567,27 @@ export type MarkupStyle =
 "strikeOut" | 
 /**  A wavy line under the text. */
 "squiggly";
+
+/**  A part of a merged document. */
+export type MergePart = {
+	/**  Where its pages come from. */
+	source: MergeSource,
+	/**  The bookmark that leads to it. */
+	bookmark: string | null,
+};
+
+/**  A file or open document to merge. */
+export type MergeSource = 
+/**  An open document, with its unsaved changes. */
+{ type: "open"; 
+/**  The document. */
+docId: number } | 
+/**  A PDF or picture file. */
+{ type: "file"; 
+/**  Where it is. */
+path: string; 
+/**  Its password, if it needs one. */
+password: string | null };
 
 /**  An annotation to add to a page. */
 export type NewAnnotation = {
@@ -528,6 +636,59 @@ export type OutlineItem = {
 	children: OutlineItem[],
 };
 
+/**  One change to a document's pages. Pages are given by their index before the change. */
+export type PageEdit = 
+/**  Moves pages in front of page `before` (the page count for the end). */
+{ type: "move"; 
+/**  The pages. */
+pages: number[]; 
+/**  Where they go. */
+before: number } | 
+/**  Turns pages clockwise. */
+{ type: "rotate"; 
+/**  The pages. */
+pages: number[]; 
+/**  A multiple of 90; negative turns the other way. */
+degrees: number } | 
+/**  Removes pages. */
+{ type: "delete"; 
+/**  The pages. */
+pages: number[] } | 
+/**  Copies pages and puts the copies after the last of them. */
+{ type: "duplicate"; 
+/**  The pages. */
+pages: number[] } | 
+/**  Adds an empty page. */
+{ type: "insertBlank"; 
+/**  The page it goes in front of. */
+before: number; 
+/**  Its width in points. */
+widthPt: number | null; 
+/**  Its height in points. */
+heightPt: number | null } | 
+/**  Adds a page for each picture file. */
+{ type: "insertPictures"; 
+/**  The page they go in front of. */
+before: number; 
+/**  PNG or JPEG files. */
+paths: string[] } | 
+/**  Adds pages of another PDF file. */
+{ type: "insertPdf"; 
+/**  The page they go in front of. */
+before: number; 
+/**  The file. */
+path: string; 
+/**  Its password, if it needs one. */
+password: string | null; 
+/**  The pages to take; all of them when null. */
+pages: number[] | null } | 
+/**  Hides the edges of pages. */
+{ type: "crop"; 
+/**  The pages. */
+pages: number[]; 
+/**  How much to hide; null shows everything again. */
+margins: Margins | null };
+
 /**  A clickable link area on a page. */
 export type PageLink = {
 	/**  The clickable area. */
@@ -548,6 +709,14 @@ export type PageSize = {
 export type PageText = {
 	/**  Text runs; consecutive runs on different lines are separated by a line break when copied. */
 	runs: TextRun[],
+};
+
+/**  The outcome of a change to pages. */
+export type PagesOutcome = {
+	/**  Where the pages the change was about are now. */
+	pages: number[],
+	/**  The document's state after the change. */
+	status: EditStatus,
 };
 
 /**  The size of a PNG or JPEG file in pixels. */
@@ -705,6 +874,35 @@ export type SearchProgressEvent = {
 	searchId: number,
 	/**  Matches and counters. */
 	progress: SearchProgress,
+};
+
+/**  How to divide a document. */
+export type SplitBy = 
+/**  Every so many pages. */
+{ type: "pages"; 
+/**  Pages per file. */
+count: number } | 
+/**  At each bookmark of the first level. */
+{ type: "bookmarks" } | 
+/**  Into files of at most this size. A page that is larger on its own gets its own file. */
+{ type: "size"; 
+/**  Largest size in bytes. */
+maxBytes: number };
+
+/**  One file of a split. */
+export type SplitFile = {
+	/**  Its pages. */
+	pages: number[],
+	/**  Its name, without the extension. Lumora adjusts names that a file has already. */
+	name: string,
+};
+
+/**  The pages of one file of a split, before it is written. */
+export type SplitGroup = {
+	/**  The pages. */
+	pages: number[],
+	/**  The bookmark it starts at, when splitting by bookmarks. */
+	title: string | null,
 };
 
 /**  How the lines of a text box are aligned. */

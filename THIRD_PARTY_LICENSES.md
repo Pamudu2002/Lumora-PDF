@@ -6,7 +6,8 @@ Unicode, CC0. GPL, LGPL and AGPL are not allowed.
 
 `cargo deny check` (Rust) and `pnpm check-licenses` (JavaScript) enforce the allow-list for every
 transitive dependency in CI. This file lists the **direct** dependencies and bundled binaries; update it
-whenever you add one.
+whenever you add one. The full license texts of everything that ships are collected before each build
+by `scripts/generate-notices.mjs` and shown in **About Lumora PDF → Licenses**.
 
 ## Bundled binaries
 
@@ -33,7 +34,9 @@ LLVM libc (Apache-2.0 WITH LLVM-exception). The full notices ship with the app i
 | `thiserror` | Error types | MIT OR Apache-2.0 |
 | `tracing`, `tracing-subscriber`, `tracing-appender` | Logging to rotating files | MIT |
 | `quick-xml` (default features off) | Reading and writing comments as XFDF | MIT |
-| `png` | PNG tile encoding and picture stamps | MIT OR Apache-2.0 |
+| `png` | PNG tile encoding and pictures in documents | MIT OR Apache-2.0 |
+| `image` (JPEG only; brings `moxcms`, `pxfm`, `zune-core`, `zune-jpeg`) | Making pictures smaller when compressing | MIT OR Apache-2.0; `moxcms`, `pxfm` BSD-3-Clause OR Apache-2.0; `zune-*` MIT OR Apache-2.0 OR Zlib |
+| `subsetter` | Reducing fonts to the characters in use | MIT OR Apache-2.0 |
 | `image-webp` | WebP tile encoding | MIT OR Apache-2.0 |
 | `lru` | Tile cache | MIT |
 | `tauri-specta`, `specta`, `specta-typescript` | Typed IPC and generated TypeScript bindings | MIT |

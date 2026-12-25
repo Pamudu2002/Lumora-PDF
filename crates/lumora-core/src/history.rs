@@ -1,6 +1,8 @@
 //! Undo and redo: the [`Command`] trait and the [`History`] of one document.
 
-use lumora_engine::{Applied, DocId, EngineError, EngineOp, ObjectPatch, PdfEngine};
+use lumora_engine::{
+    Applied, DocId, EngineError, EngineOp, ObjectPatch, PageIndex, PageSize, PdfEngine,
+};
 use serde::Serialize;
 
 /// Steps kept for undo; older ones are forgotten.
@@ -14,6 +16,12 @@ pub trait Command: Send {
 
     /// Reverses the change.
     fn undo(&mut self, engine: &dyn PdfEngine, doc: DocId) -> Result<(), EngineError>;
+
+    /// True when the change is about pages, so their number, order or sizes may differ after it
+    /// is made or undone.
+    fn changes_pages(&self) -> bool {
+        false
+    }
 }
 
 /// Runs one [`EngineOp`].
@@ -23,6 +31,8 @@ pub(crate) struct EngineCommand {
     patch: Option<ObjectPatch>,
     /// The annotations the change was about, once applied.
     pub(crate) annotations: Vec<String>,
+    /// The pages it was about, for a change to pages.
+    pub(crate) pages: Option<Vec<PageIndex>>,
 }
 
 impl EngineCommand {
@@ -31,6 +41,7 @@ impl EngineCommand {
             op: Some(op),
             patch: None,
             annotations: Vec::new(),
+            pages: None,
         }
     }
 
@@ -40,6 +51,7 @@ impl EngineCommand {
             op: None,
             patch: Some(applied.undo),
             annotations: applied.annotations,
+            pages: applied.pages,
         }
     }
 
@@ -56,11 +68,11 @@ impl EngineCommand {
 impl Command for EngineCommand {
     fn apply(&mut self, engine: &dyn PdfEngine, doc: DocId) -> Result<(), EngineError> {
         // Redo restores the exact objects instead of running the op again, so ids stay the same.
-        let Some(op) = &self.op else {
+        let Some(op) = self.op.take() else {
             return self.restore(engine, doc);
         };
-        let applied = engine.apply(doc, op.clone())?;
-        self.op = None;
+        let applied = engine.apply(doc, op)?;
+        self.pages = applied.pages;
         self.patch = Some(applied.undo);
         self.annotations = applied.annotations;
         Ok(())
@@ -69,11 +81,15 @@ impl Command for EngineCommand {
     fn undo(&mut self, engine: &dyn PdfEngine, doc: DocId) -> Result<(), EngineError> {
         self.restore(engine, doc)
     }
+
+    fn changes_pages(&self) -> bool {
+        self.patch.as_ref().is_some_and(ObjectPatch::changes_pages)
+    }
 }
 
 /// What the UI shows about a document's changes.
 #[cfg_attr(feature = "specta", derive(specta::Type))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditStatus {
     /// The document's revision after the change (part of every tile URL).
@@ -84,6 +100,27 @@ pub struct EditStatus {
     pub can_undo: bool,
     /// True when there is something to redo.
     pub can_redo: bool,
+    /// The display size of every page, when their number, order or sizes may have changed.
+    pub page_sizes: Option<Vec<PageSize>>,
+}
+
+/// What a change touched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scope {
+    /// Things on pages.
+    Content,
+    /// The pages themselves.
+    Pages,
+}
+
+impl Scope {
+    pub(crate) fn of(command: &dyn Command) -> Self {
+        if command.changes_pages() {
+            Self::Pages
+        } else {
+            Self::Content
+        }
+    }
 }
 
 /// The changes made to one document.
@@ -109,10 +146,11 @@ impl History {
         mut command: Box<dyn Command>,
         engine: &dyn PdfEngine,
         doc: DocId,
-    ) -> Result<(), EngineError> {
+    ) -> Result<Scope, EngineError> {
         command.apply(engine, doc)?;
+        let scope = Scope::of(command.as_ref());
         self.push(command);
-        Ok(())
+        Ok(scope)
     }
 
     /// Records a command that has just been applied.
@@ -125,24 +163,34 @@ impl History {
         }
     }
 
-    /// Undoes the last change. Returns false when there is none.
-    pub(crate) fn undo(&mut self, engine: &dyn PdfEngine, doc: DocId) -> Result<bool, EngineError> {
+    /// Undoes the last change. Returns what it was about, or `None` when there is none.
+    pub(crate) fn undo(
+        &mut self,
+        engine: &dyn PdfEngine,
+        doc: DocId,
+    ) -> Result<Option<Scope>, EngineError> {
         let Some((_, command)) = self.done.last_mut() else {
-            return Ok(false);
+            return Ok(None);
         };
         command.undo(engine, doc)?;
+        let scope = Scope::of(command.as_ref());
         self.undone.extend(self.done.pop());
-        Ok(true)
+        Ok(Some(scope))
     }
 
-    /// Makes the last undone change again. Returns false when there is none.
-    pub(crate) fn redo(&mut self, engine: &dyn PdfEngine, doc: DocId) -> Result<bool, EngineError> {
+    /// Makes the last undone change again. Returns what it is about, or `None` when there is none.
+    pub(crate) fn redo(
+        &mut self,
+        engine: &dyn PdfEngine,
+        doc: DocId,
+    ) -> Result<Option<Scope>, EngineError> {
         let Some((_, command)) = self.undone.last_mut() else {
-            return Ok(false);
+            return Ok(None);
         };
         command.apply(engine, doc)?;
+        let scope = Scope::of(command.as_ref());
         self.done.extend(self.undone.pop());
-        Ok(true)
+        Ok(Some(scope))
     }
 
     pub(crate) fn mark_saved(&mut self) {
@@ -155,6 +203,7 @@ impl History {
             dirty: self.current() != self.saved_step,
             can_undo: !self.done.is_empty(),
             can_redo: !self.undone.is_empty(),
+            page_sizes: None,
         }
     }
 }

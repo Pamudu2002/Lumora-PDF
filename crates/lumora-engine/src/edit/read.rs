@@ -5,6 +5,7 @@ use lopdf::{Dictionary, Object, ObjectId, decode_text_string};
 
 use super::EditState;
 use super::geometry::{PageGeometry, PagePoint};
+use super::store::ObjectStore;
 use crate::annotation::{
     Annotation, AnnotationKind, Color, LineEnding, MarkupStyle, Point, TextAlign, TextFont,
 };
@@ -217,13 +218,6 @@ impl EditState {
     /// The font, size and color in a text box's default appearance.
     fn default_look(&self, dict: &Dictionary) -> DefaultLook {
         parse_default_look(&self.text(dict, b"DA").unwrap_or_default())
-    }
-
-    pub(super) fn array<'a>(&'a self, dict: &'a Dictionary, key: &[u8]) -> &'a [Object] {
-        dict.get(key)
-            .ok()
-            .and_then(|o| self.resolve(o).as_array().ok())
-            .map_or(&[], Vec::as_slice)
     }
 
     pub(super) fn number(&self, dict: &Dictionary, key: &[u8]) -> Option<f64> {

@@ -19,6 +19,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 lumora-core = { workspace = true, features = ["specta"] }
 lumora-engine = { workspace = true, features = ["specta"] }
+lumora-jobs.workspace = true
 lumora-render.workspace = true
 lumora-store = { workspace = true, features = ["specta"] }
 serde = { version = "1", features = ["derive"] }

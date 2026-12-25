@@ -116,7 +116,8 @@ fn read_picture(path: &str) -> Result<Vec<u8>, AppError> {
     read_limited(path, MAX_PICTURE_BYTES)
 }
 
-fn read_limited(path: &str, limit: u64) -> Result<Vec<u8>, AppError> {
+/// Reads a file, refusing one that is larger than `limit` bytes.
+pub(super) fn read_limited(path: &str, limit: u64) -> Result<Vec<u8>, AppError> {
     let failed = |e: std::io::Error| match e.kind() {
         std::io::ErrorKind::NotFound => AppError::from(EngineError::FileNotFound),
         _ => EngineError::Io(e.to_string()).into(),

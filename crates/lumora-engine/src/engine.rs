@@ -9,6 +9,7 @@ use crate::content::{
 };
 use crate::edit::ObjectPatch;
 use crate::error::EngineError;
+use crate::pages::{CompressPreset, Compressed, Part, Piece, Progress, SplitBy, SplitGroup};
 use crate::types::{DocId, DocInfo, OpenOptions, PageIndex, PageSize, RgbaImage, TileRequest};
 
 /// Asked just before a queued tile is rendered; returning `false` skips it (the page scrolled out
@@ -20,6 +21,8 @@ pub type StillNeeded = Arc<dyn Fn() -> bool + Send + Sync>;
 pub struct Applied {
     /// The annotations that were added, changed or removed. Empty when nothing changed.
     pub annotations: Vec<String>,
+    /// For a change to pages: where the moved, turned, copied, cropped or added ones are now.
+    pub pages: Option<Vec<PageIndex>>,
     /// Undoes the change when given to [`PdfEngine::restore`].
     pub undo: ObjectPatch,
 }
@@ -171,6 +174,48 @@ pub trait PdfEngine: Send + Sync {
     /// old file stays as it was last saved.
     fn save_as(&self, doc: DocId, path: &Path) -> Result<(), EngineError> {
         let _ = (doc, path);
+        read_only()
+    }
+
+    /// Writes a new document made of pages of others. An existing file at `target` is replaced.
+    fn merge(
+        &self,
+        parts: &[Part],
+        target: &Path,
+        progress: Progress<'_>,
+    ) -> Result<(), EngineError> {
+        let _ = (parts, target, progress);
+        read_only()
+    }
+
+    /// Works out how a document would be split, without writing anything.
+    fn plan_split(&self, doc: DocId, by: &SplitBy) -> Result<Vec<SplitGroup>, EngineError> {
+        let _ = (doc, by);
+        read_only()
+    }
+
+    /// Writes some of a document's pages, with its unsaved changes, to new files. Files written
+    /// before a failure stay.
+    fn split(
+        &self,
+        doc: DocId,
+        pieces: &[Piece],
+        progress: Progress<'_>,
+    ) -> Result<(), EngineError> {
+        let _ = (doc, pieces, progress);
+        read_only()
+    }
+
+    /// Writes a smaller copy of the document, with its unsaved changes, to `target`. It stays
+    /// protected by the same password.
+    fn compress(
+        &self,
+        doc: DocId,
+        preset: CompressPreset,
+        target: &Path,
+        progress: Progress<'_>,
+    ) -> Result<Compressed, EngineError> {
+        let _ = (doc, preset, target, progress);
         read_only()
     }
 

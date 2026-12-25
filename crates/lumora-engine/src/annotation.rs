@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::content::Rect;
+use crate::pages::PageOp;
 use crate::types::PageIndex;
 
 /// A point in display points.
@@ -340,6 +341,8 @@ pub enum EngineOp {
         /// The file's text.
         xfdf: String,
     },
+    /// Changes the pages themselves.
+    Pages(PageOp),
     /// Several changes as one step. Either all of them happen or none.
     Batch(Vec<EngineOp>),
 }

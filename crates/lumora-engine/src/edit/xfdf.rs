@@ -340,7 +340,7 @@ impl EditState {
                 }
             }
         }
-        let patch = self.swap(ObjectPatch(objects));
+        let patch = self.swap(ObjectPatch::new(objects));
         Imported::Added(page, super::read::format_id(id), patch)
     }
 }

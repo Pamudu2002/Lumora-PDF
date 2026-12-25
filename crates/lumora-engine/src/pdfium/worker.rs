@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Mutex, mpsc};
+use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 
 use crossbeam_channel::{Receiver, select};
 use pdfium_render::prelude::{
@@ -11,6 +11,7 @@ use pdfium_render::prelude::{
 };
 
 use super::appended::AppendedFile;
+use super::extract::Upright;
 use super::save::TempFile;
 use super::{PdfiumLibrary, extract};
 use crate::content::{
@@ -24,6 +25,15 @@ use crate::types::{
 
 /// A unit of work sent to the worker.
 pub(super) type Job = Box<dyn for<'p> FnOnce(&mut Worker<'p>) + Send>;
+
+/// Held while PDFium is in use. PDFium shares state between documents, so engines in the same process
+/// (the app has one, tests have many) have to take turns for whole requests, not only for single
+/// calls as `pdfium-render` does.
+static TURN: Mutex<()> = Mutex::new(());
+
+fn take_turn() -> MutexGuard<'static, ()> {
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Pages kept loaded per document, so the tiles of one page don't re-parse it each time.
 const PAGE_CACHE_SIZE: usize = 6;
@@ -55,8 +65,12 @@ pub(super) fn run(
     // Declared after `pdfium`, so every document is dropped before PDFium.
     let mut worker = Worker::new(&pdfium);
     while let Some(job) = next_job(&render_rx, &query_rx) {
+        let _turn = take_turn();
         job(&mut worker);
     }
+    // Closing documents uses PDFium too.
+    let _turn = take_turn();
+    drop(worker);
     tracing::info!("engine worker stopped");
 }
 
@@ -79,10 +93,7 @@ fn next_job(render_rx: &Receiver<Job>, query_rx: &Receiver<Job>) -> Option<Job> 
 /// Binds PDFium. Bindings are process-wide in `pdfium-render`, so a second engine in the same
 /// process (tests) reuses the first binding.
 fn bind(library: &PdfiumLibrary) -> Result<Pdfium, EngineError> {
-    static BIND_LOCK: Mutex<()> = Mutex::new(());
-    let _guard = BIND_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _turn = take_turn();
 
     let bindings = match library {
         PdfiumLibrary::Path(path) => Pdfium::bind_to_library(path),
@@ -129,23 +140,33 @@ impl<'p> OpenDoc<'p> {
         Ok(rects)
     }
 
+    /// Loads a page without keeping it.
+    fn load_page(&self, index: PageIndex) -> Result<PdfPage<'p>, EngineError> {
+        let position = i32::try_from(index).map_err(|_| EngineError::PageOutOfRange {
+            page: index,
+            page_count: self.sizes.len() as u32,
+        })?;
+        self.doc
+            .pages()
+            .get(position)
+            .map_err(|e| EngineError::Render(format!("could not load page {index}: {e:?}")))
+    }
+
     /// Returns a loaded page, from the cache when possible.
     fn page(&mut self, index: PageIndex) -> Result<&PdfPage<'p>, EngineError> {
         if let Some(pos) = self.pages.iter().position(|(i, _)| *i == index) {
             let entry = self.pages.remove(pos);
             self.pages.insert(0, entry);
         } else {
-            let page_index = i32::try_from(index).map_err(|_| EngineError::PageOutOfRange {
-                page: index,
-                page_count: self.sizes.len() as u32,
-            })?;
-            let page =
-                self.doc.pages().get(page_index).map_err(|e| {
-                    EngineError::Render(format!("could not load page {index}: {e:?}"))
-                })?;
+            let page = self.load_page(index)?;
             self.pages.insert(0, (index, page));
             self.pages.truncate(PAGE_CACHE_SIZE);
         }
+        self.cached_page()
+    }
+
+    /// The page asked for last.
+    fn cached_page(&self) -> Result<&PdfPage<'p>, EngineError> {
         self.pages
             .first()
             .map(|(_, page)| page)
@@ -186,21 +207,8 @@ impl<'p> Worker<'p> {
             .load_pdf_from_file(path, password)
             .map_err(|e| map_open_error(e, password.is_some()))?;
 
-        let page_count = u32::try_from(doc.pages().len()).unwrap_or(0);
-        let sizes = (0..page_count)
-            .map(|i| {
-                let size = i32::try_from(i)
-                    .ok()
-                    .and_then(|i| doc.pages().page_size(i).ok());
-                match size {
-                    Some(rect) => PageSize::sanitized(rect.width().value, rect.height().value),
-                    None => {
-                        tracing::warn!(page = i, "page size unavailable; using Letter");
-                        FALLBACK_PAGE
-                    }
-                }
-            })
-            .collect::<Vec<_>>();
+        let sizes = page_sizes(&doc);
+        let page_count = sizes.len() as u32;
 
         let meta = |tag| {
             doc.metadata()
@@ -253,7 +261,7 @@ impl<'p> Worker<'p> {
     }
 
     /// Opens a file followed by `tail` (an incremental update held in memory).
-    fn load_appended(
+    pub(super) fn load_appended(
         &self,
         path: &Path,
         password: Option<&str>,
@@ -266,25 +274,43 @@ impl<'p> Worker<'p> {
             .map_err(|e| map_open_error(e, password.is_some()))
     }
 
-    /// Replaces an open document with its file plus `tail`. Keeps the old one on failure.
-    pub(super) fn reload(
-        &mut self,
-        doc: DocId,
+    /// How many pages PDFium finds in a file.
+    pub(super) fn count_pages(
+        &self,
         path: &Path,
         password: Option<&str>,
-        base_len: u64,
-        tail: Vec<u8>,
-    ) -> Result<(), EngineError> {
-        let new = self.load_appended(path, password, base_len, tail)?;
+    ) -> Result<usize, EngineError> {
+        let doc = self
+            .pdfium
+            .load_pdf_from_file(path, password)
+            .map_err(|e| map_open_error(e, password.is_some()))?;
+        Ok(usize::try_from(doc.pages().len()).unwrap_or(0))
+    }
+
+    /// Replaces an open document with a new version of it, which must have `page_count` pages.
+    /// Keeps the old one on failure. When the pages changed, returns their new sizes.
+    pub(super) fn show(
+        &mut self,
+        doc: DocId,
+        new: PdfDocument<'p>,
+        page_count: usize,
+        pages_changed: bool,
+    ) -> Result<Option<Vec<PageSize>>, EngineError> {
         let open = self.doc_mut(doc)?;
-        if usize::try_from(new.pages().len()) != Ok(open.sizes.len()) {
+        if usize::try_from(new.pages().len()) != Ok(page_count) {
             return Err(EngineError::NotEditable(
                 "the change would damage the document".into(),
             ));
         }
         open.pages.clear();
         open.doc = new;
-        Ok(())
+        if !pages_changed {
+            return Ok(None);
+        }
+        open.sizes = page_sizes(&open.doc);
+        open.info.page_count = open.sizes.len() as u32;
+        open.image_rects.clear();
+        Ok(Some(open.sizes.clone()))
     }
 
     /// Moves the finished `temp` file to `target` and opens the result. `original` is the file the
@@ -367,7 +393,10 @@ impl<'p> Worker<'p> {
     ) -> Result<PageText, EngineError> {
         let open = self.doc_mut(doc)?;
         let size = open.check_page(page)?;
-        extract::page_text(open.page(page)?, size)
+        open.page(page)?;
+        let shown = open.cached_page()?;
+        let upright = Upright::of(shown, || open.load_page(page))?;
+        extract::page_text(shown, upright.as_ref(), size)
     }
 
     /// The text inside some areas, given in page space as `[x0, y0, x1, y1]`.
@@ -392,16 +421,9 @@ impl<'p> Worker<'p> {
         let open = self.doc_mut(doc)?;
         let size = open.check_page(page)?;
         // Search visits every page once: load it directly so recently viewed pages stay cached.
-        let index = i32::try_from(page).map_err(|_| EngineError::PageOutOfRange {
-            page,
-            page_count: open.sizes.len() as u32,
-        })?;
-        let loaded = open
-            .doc
-            .pages()
-            .get(index)
-            .map_err(|e| EngineError::Render(format!("could not load page {page}: {e:?}")))?;
-        extract::search_page(&loaded, page, size, query, opts)
+        let loaded = open.load_page(page)?;
+        let upright = Upright::of(&loaded, || open.load_page(page))?;
+        extract::search_page(&loaded, upright.as_ref(), page, size, query, opts)
     }
 
     pub(super) fn outline(&mut self, doc: DocId) -> Result<Vec<OutlineItem>, EngineError> {
@@ -467,6 +489,19 @@ impl<'p> Worker<'p> {
         let page = open.page(page)?;
         render_region(page, (w, h), (0, 0, w, h))
     }
+}
+
+/// The display size of every page.
+fn page_sizes(doc: &PdfDocument<'_>) -> Vec<PageSize> {
+    (0..doc.pages().len())
+        .map(|i| match doc.pages().page_size(i) {
+            Ok(rect) => PageSize::sanitized(rect.width().value, rect.height().value),
+            Err(_) => {
+                tracing::warn!(page = i, "page size unavailable; using Letter");
+                FALLBACK_PAGE
+            }
+        })
+        .collect()
 }
 
 /// Renders the region `(x, y, w, h)` of a page drawn at `page_px` pixels into a new image.

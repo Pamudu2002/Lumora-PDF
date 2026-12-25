@@ -16,6 +16,8 @@ specta = ["dep:specta"]
 
 [dependencies]
 crossbeam-channel = "0.5"
+# Only JPEG: pictures of PDFs that are made smaller.
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
 lopdf = { version = "0.48", default-features = false }
 # The PDFium API version must match the binary from `pnpm fetch-pdfium` (scripts/fetch-pdfium.mjs).
 pdfium-render = { version = "0.9.4", default-features = false, features = ["pdfium_7881", "thread_safe"] }
@@ -23,6 +25,8 @@ png = "0.18.1"
 quick-xml = { version = "0.42", default-features = false }
 serde = { version = "1", features = ["derive"] }
 specta = { version = "=2.0.0-rc.25", features = ["derive"], optional = true }
+# Leaves unused characters out of embedded fonts.
+subsetter = { version = "0.2.6", default-features = false }
 thiserror = "2"
 tracing = "0.1"
 

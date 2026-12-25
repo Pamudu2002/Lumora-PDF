@@ -8,6 +8,7 @@ use super::appearance::{Quad, ap_dict, numbers, real};
 use super::draw::{self, STALE, Subject, color_array};
 use super::geometry::PageGeometry;
 use super::read::{format_id, parse_id};
+use super::store::ObjectStore;
 use super::time::pdf_now;
 use super::{EditState, ObjectPatch, stamp};
 use crate::annotation::{
@@ -15,6 +16,7 @@ use crate::annotation::{
     Point,
 };
 use crate::content::Rect;
+use crate::engine::Applied;
 use crate::error::EngineError;
 use crate::types::PageIndex;
 
@@ -76,20 +78,30 @@ fn state_model(state: &str) -> Result<&'static str, EngineError> {
     }
 }
 
+/// The outcome of a change to annotations.
+fn annotated((annotations, undo): (Vec<String>, ObjectPatch)) -> Applied {
+    Applied {
+        annotations,
+        pages: None,
+        undo,
+    }
+}
+
 impl ObjectPatch {
     /// Undoes several changes, given their patches in the order they were made.
     fn joined(patches: Vec<Self>) -> Self {
-        Self(patches.into_iter().rev().flat_map(|p| p.0).collect())
+        // The pages as they were before the first change.
+        let pages = patches.iter().find_map(|p| p.pages.clone());
+        Self {
+            objects: patches.into_iter().rev().flat_map(|p| p.objects).collect(),
+            pages,
+        }
     }
 }
 
 impl EditState {
-    /// Applies a change. Returns the annotations it is about and the patch that undoes it. When it
-    /// fails, nothing has changed.
-    pub(crate) fn apply(
-        &mut self,
-        op: EngineOp,
-    ) -> Result<(Vec<String>, ObjectPatch), EngineError> {
+    /// Applies a change. When it fails, nothing has changed.
+    pub(crate) fn apply(&mut self, op: EngineOp) -> Result<Applied, EngineError> {
         self.check_editable()?;
         let (id, objects) = match op {
             EngineOp::AddAnnotation {
@@ -105,17 +117,33 @@ impl EditState {
                 let (object_id, _) = self.find(page, &id)?;
                 (object_id, self.delete(page, object_id)?)
             }
-            EngineOp::ImportXfdf { xfdf } => return self.import_xfdf(&xfdf),
+            EngineOp::ImportXfdf { xfdf } => return self.import_xfdf(&xfdf).map(annotated),
+            EngineOp::Pages(op) => {
+                let (pages, undo) = self.apply_pages(op)?;
+                return Ok(Applied {
+                    pages: Some(pages),
+                    annotations: Vec::new(),
+                    undo,
+                });
+            }
             EngineOp::Batch(ops) => {
-                return self.all_or_nothing(|state, done| {
+                // Annotations are placed using the page sizes PDFium reports, which are only known
+                // again after the whole step.
+                if ops.iter().any(|op| matches!(op, EngineOp::Pages(_))) {
+                    return Err(invalid("changes to pages are steps of their own"));
+                }
+                let done = self.all_or_nothing(|state, done| {
                     for op in ops {
-                        done.push(state.apply(op)?);
+                        let applied = state.apply(op)?;
+                        done.push((applied.annotations, applied.undo));
                     }
                     Ok(())
                 });
+                return done.map(annotated);
             }
         };
-        Ok((vec![format_id(id)], self.swap(ObjectPatch(objects))))
+        let undo = self.swap(ObjectPatch::new(objects));
+        Ok(annotated((vec![format_id(id)], undo)))
     }
 
     /// Runs several changes as one; undoes the ones already made when one fails.

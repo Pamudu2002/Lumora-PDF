@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 
 use pdfium_render::prelude::{
     PdfBookmark, PdfDocument, PdfDocumentMetadataTagType, PdfPage, PdfPageObjectCommon,
-    PdfPageObjectType, PdfPageObjectsCommon, PdfPoints, PdfRect, PdfRenderConfig, PdfSearchOptions,
+    PdfPageObjectType, PdfPageObjectsCommon, PdfPageRenderRotation, PdfPoints, PdfRect,
+    PdfRenderConfig, PdfSearchOptions,
 };
 
 use crate::content::{
@@ -71,9 +72,45 @@ fn text_err(e: impl std::fmt::Debug) -> EngineError {
     EngineError::Render(format!("could not read page text: {e:?}"))
 }
 
-/// The text runs of a page in reading order.
-pub(super) fn page_text(page: &PdfPage<'_>, size: PageSize) -> Result<PageText, EngineError> {
-    let text = page.text().map_err(text_err)?;
+/// A page loaded without its /Rotate, to read its text from. PDFium puts lines in the order they
+/// have on screen, which is backwards or upside down for pages that are turned. The rotation comes
+/// back when this is dropped; pages loaded before keep showing theirs all along.
+pub(super) struct Upright<'p> {
+    page: PdfPage<'p>,
+    rotation: PdfPageRenderRotation,
+}
+
+impl<'p> Upright<'p> {
+    /// For a page that is turned, with `load` to get the same page once more. Other pages don't
+    /// need this.
+    pub(super) fn of(
+        page: &PdfPage<'_>,
+        load: impl FnOnce() -> Result<PdfPage<'p>, EngineError>,
+    ) -> Result<Option<Self>, EngineError> {
+        let rotation = page.rotation().unwrap_or(PdfPageRenderRotation::None);
+        if rotation == PdfPageRenderRotation::None {
+            return Ok(None);
+        }
+        let mut page = load()?;
+        page.set_rotation(PdfPageRenderRotation::None);
+        Ok(Some(Self { page, rotation }))
+    }
+}
+
+impl Drop for Upright<'_> {
+    fn drop(&mut self) {
+        self.page.set_rotation(self.rotation);
+    }
+}
+
+/// The text runs of a page in reading order, with positions as `page` shows them.
+pub(super) fn page_text(
+    page: &PdfPage<'_>,
+    upright: Option<&Upright<'_>>,
+    size: PageSize,
+) -> Result<PageText, EngineError> {
+    let source = upright.map_or(page, |u| &u.page);
+    let text = source.text().map_err(text_err)?;
     let geom = Geometry::new(page, size);
     let mut runs = Vec::new();
     for segment in text.segments().iter() {
@@ -123,9 +160,10 @@ fn clean_text(s: &str) -> String {
         .collect()
 }
 
-/// Every match of `query` on one page.
+/// Every match of `query` on one page, with positions as `page` shows them.
 pub(super) fn search_page(
     page: &PdfPage<'_>,
+    upright: Option<&Upright<'_>>,
     page_index: PageIndex,
     size: PageSize,
     query: &str,
@@ -134,7 +172,8 @@ pub(super) fn search_page(
     if query.trim().is_empty() {
         return Ok(Vec::new());
     }
-    let text = page.text().map_err(text_err)?;
+    let source = upright.map_or(page, |u| &u.page);
+    let text = source.text().map_err(text_err)?;
     let options = PdfSearchOptions::new()
         .match_case(opts.match_case)
         .match_whole_word(opts.whole_word);

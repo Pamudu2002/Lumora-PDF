@@ -73,6 +73,12 @@ impl DocSession {
         self.revision
     }
 
+    /// Takes over the pages after a change to them.
+    pub(crate) fn set_pages(&mut self, sizes: Vec<PageSize>) {
+        self.info.page_count = sizes.len() as u32;
+        self.page_sizes = sizes;
+    }
+
     /// Follows the document to the file it was saved as.
     pub(crate) fn moved_to(&mut self, path: &Path) {
         self.path = path.to_path_buf();

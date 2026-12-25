@@ -17,9 +17,15 @@ use crate::annotation::{Annotation, EngineOp};
 use crate::content::{
     DocProperties, OutlineItem, PageLink, PageText, Rect, SearchHit, SearchOptions,
 };
-use crate::edit::{EditState, ObjectPatch};
+use crate::edit::{
+    Assembly, EditState, ObjectPatch, Source, compress, io_error, parse_unlocked, plan,
+    write_document,
+};
 use crate::engine::{Applied, PdfEngine, StillNeeded, UnsavedChanges};
 use crate::error::EngineError;
+use crate::pages::{
+    CompressPreset, Compressed, Part, PartSource, Piece, Progress, SplitBy, SplitGroup,
+};
 use crate::types::{DocId, DocInfo, OpenOptions, PageIndex, PageSize, RgbaImage, TileRequest};
 use worker::{Job, Worker};
 
@@ -147,17 +153,24 @@ impl PdfiumEngine {
             .ok_or_else(|| EngineError::Internal("the editing state is missing".into()))
     }
 
-    /// Makes PDFium show the file with the current changes.
-    fn show_changes(&self, doc: DocId, file: &DocFile) -> Result<(), EngineError> {
-        let Some(state) = &file.edit else {
+    /// Makes PDFium show the file with the current changes. `pages` tells that they are about
+    /// pages.
+    fn show_changes(&self, doc: DocId, file: &mut DocFile, pages: bool) -> Result<(), EngineError> {
+        let Some(state) = &mut file.edit else {
             return Ok(());
         };
         state.check_unchanged_on_disk()?;
         let (path, password) = (file.path.clone(), file.password.clone());
         let (base_len, tail) = (state.base_len(), state.appended_bytes()?);
-        self.call(Lane::Query, move |w| {
-            w.reload(doc, &path, password.as_deref(), base_len, tail)
-        })
+        let page_count = state.page_count();
+        let sizes = self.call(Lane::Query, move |w| {
+            let new = w.load_appended(&path, password.as_deref(), base_len, tail)?;
+            w.show(doc, new, page_count, pages)
+        })?;
+        if let Some(sizes) = sizes {
+            state.set_sizes(sizes);
+        }
+        Ok(())
     }
 
     /// Writes the document with its changes to `path` and makes that its file.
@@ -186,6 +199,67 @@ impl PdfiumEngine {
         state.mark_saved(path)
     }
 
+    /// The bytes of a document as it is now, with its unsaved changes, and its password.
+    fn bytes(&self, doc: DocId) -> Result<(Vec<u8>, Option<String>), EngineError> {
+        let file = self.file(doc)?;
+        let file = lock(&file);
+        let mut bytes = std::fs::read(&file.path).map_err(io_error)?;
+        if let Some(state) = &file.edit {
+            state.check_unchanged_on_disk()?;
+            bytes.extend(state.appended_bytes()?);
+        }
+        Ok((bytes, file.password.clone()))
+    }
+
+    /// A document as it is now, with its unsaved changes, for copying from it.
+    fn source(&self, doc: DocId) -> Result<Source, EngineError> {
+        let (bytes, password) = self.bytes(doc)?;
+        let source = Source::parse(&bytes, password.as_deref())?;
+        complete(source, self.page_sizes(doc)?.len())
+    }
+
+    /// Writes a new document to `target`, once it is complete and PDFium can open it.
+    fn write_new(
+        &self,
+        write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+        page_count: usize,
+        password: Option<String>,
+        target: &Path,
+    ) -> Result<(), EngineError> {
+        let open = lock(&self.files)
+            .values()
+            .any(|file| lock(file).path == target);
+        if open {
+            return Err(EngineError::Save("the file is open in Lumora".into()));
+        }
+        let temp = save::write_new(target, write)?;
+        let path = temp.path().to_path_buf();
+        let written = self.call(Lane::Query, move |w| {
+            w.count_pages(&path, password.as_deref())
+        })?;
+        if written != page_count {
+            return Err(EngineError::Save("the new file is incomplete".into()));
+        }
+        temp.replace(target)
+    }
+
+    fn write_assembly(&self, assembly: Assembly, target: &Path) -> Result<(), EngineError> {
+        let page_count = assembly.page_count();
+        let mut document = assembly.finish()?;
+        let write = |file: &mut std::fs::File| write_document(&mut document, file);
+        self.write_new(write, page_count, None, target)
+    }
+
+    /// Reads a PDF file for copying from it.
+    fn source_file(&self, path: &Path, password: Option<&str>) -> Result<Source, EngineError> {
+        let source = Source::parse(&std::fs::read(path).map_err(io_error)?, password)?;
+        let (path, password) = (path.to_path_buf(), password.map(str::to_string));
+        let shown = self.call(Lane::Query, move |w| {
+            w.count_pages(&path, password.as_deref())
+        })?;
+        complete(source, shown)
+    }
+
     /// Swaps in `patch` and shows the result; puts everything back if PDFium can't open it.
     fn swap_and_show(
         &self,
@@ -194,7 +268,7 @@ impl PdfiumEngine {
         patch: ObjectPatch,
     ) -> Result<ObjectPatch, EngineError> {
         let undo = self.edit_state(doc, file)?.swap(patch);
-        if let Err(err) = self.show_changes(doc, file) {
+        if let Err(err) = self.show_changes(doc, file, undo.changes_pages()) {
             self.edit_state(doc, file)?.swap(undo);
             return Err(err);
         }
@@ -332,12 +406,12 @@ impl PdfEngine for PdfiumEngine {
     fn apply(&self, doc: DocId, op: EngineOp) -> Result<Applied, EngineError> {
         let file = self.file(doc)?;
         let mut file = lock(&file);
-        let (annotations, undo) = self.edit_state(doc, &mut file)?.apply(op)?;
-        if let Err(err) = self.show_changes(doc, &file) {
-            self.edit_state(doc, &mut file)?.swap(undo);
+        let applied = self.edit_state(doc, &mut file)?.apply(op)?;
+        if let Err(err) = self.show_changes(doc, &mut file, applied.undo.changes_pages()) {
+            self.edit_state(doc, &mut file)?.swap(applied.undo);
             return Err(err);
         }
-        Ok(Applied { annotations, undo })
+        Ok(applied)
     }
 
     fn restore(&self, doc: DocId, patch: ObjectPatch) -> Result<ObjectPatch, EngineError> {
@@ -366,6 +440,100 @@ impl PdfEngine for PdfiumEngine {
         self.write_to(doc, &mut file, path)
     }
 
+    fn merge(
+        &self,
+        parts: &[Part],
+        target: &Path,
+        progress: Progress<'_>,
+    ) -> Result<(), EngineError> {
+        if parts.is_empty() {
+            return Err(EngineError::InvalidRequest("nothing to merge".into()));
+        }
+        // Writing the result takes about as long as reading a few files; one step stands for it.
+        let total = parts.len() as u32 + 1;
+        let mut assembly = Assembly::new()?;
+        for (done, part) in parts.iter().enumerate() {
+            step(progress, done as u32, total)?;
+            let (pages, bookmark) = (part.pages.as_deref(), part.bookmark.as_deref());
+            match &part.source {
+                PartSource::Open(doc) => {
+                    assembly.add_pages(&self.source(*doc)?, pages, bookmark)?;
+                }
+                PartSource::Pdf { path, password } => {
+                    let source = self.source_file(path, password.as_deref())?;
+                    assembly.add_pages(&source, pages, bookmark)?;
+                }
+                PartSource::Picture(path) => {
+                    let bytes = std::fs::read(path).map_err(io_error)?;
+                    assembly.add_picture(&bytes, bookmark)?;
+                }
+            }
+        }
+        step(progress, total - 1, total)?;
+        self.write_assembly(assembly, target)?;
+        progress(total, total);
+        Ok(())
+    }
+
+    fn plan_split(&self, doc: DocId, by: &SplitBy) -> Result<Vec<SplitGroup>, EngineError> {
+        plan(&self.source(doc)?, by)
+    }
+
+    fn split(
+        &self,
+        doc: DocId,
+        pieces: &[Piece],
+        progress: Progress<'_>,
+    ) -> Result<(), EngineError> {
+        let total = pieces.len() as u32;
+        step(progress, 0, total)?;
+        let source = self.source(doc)?;
+        for (done, piece) in pieces.iter().enumerate() {
+            step(progress, done as u32, total)?;
+            let mut assembly = Assembly::new()?;
+            assembly.add_pages(&source, Some(&piece.pages), None)?;
+            self.write_assembly(assembly, &piece.target)?;
+        }
+        progress(total, total);
+        Ok(())
+    }
+
+    fn compress(
+        &self,
+        doc: DocId,
+        preset: CompressPreset,
+        target: &Path,
+        progress: Progress<'_>,
+    ) -> Result<Compressed, EngineError> {
+        step(progress, 0, 1)?;
+        let (original, password) = self.bytes(doc)?;
+        let mut document = parse_unlocked(&original, password.as_deref())?;
+        let encryption = document.encryption_state.clone();
+        let reduced = compress(&mut document, preset, progress)?;
+        if let Some(state) = &encryption {
+            document
+                .encrypt(state)
+                .map_err(|e| EngineError::NotEditable(format!("could not encrypt: {e}")))?;
+        }
+        let mut bytes = Vec::new();
+        write_document(&mut document, &mut bytes).map_err(|e| EngineError::Save(e.to_string()))?;
+        drop(document);
+        let size = |bytes: &[u8]| u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+        let smaller = bytes.len() < original.len();
+        let result = Compressed {
+            before: size(&original),
+            after: size(if smaller { &bytes } else { &original }),
+            pictures: if smaller { reduced.pictures } else { 0 },
+            fonts: if smaller { reduced.fonts } else { 0 },
+            signatures: if smaller { reduced.signatures } else { 0 },
+        };
+        let best = if smaller { bytes } else { original };
+        let page_count = self.page_sizes(doc)?.len();
+        let write = |file: &mut std::fs::File| std::io::Write::write_all(file, &best);
+        self.write_new(write, page_count, password, target)?;
+        Ok(result)
+    }
+
     fn unsaved_changes(&self, doc: DocId) -> Result<Option<UnsavedChanges>, EngineError> {
         let file = self.file(doc)?;
         let file = lock(&file);
@@ -381,7 +549,30 @@ impl PdfEngine for PdfiumEngine {
             .recovered(&changes, password.as_deref())?;
         let annotations = vec!["recovered".to_string()];
         let undo = self.swap_and_show(doc, &mut file, patch)?;
-        Ok(Applied { annotations, undo })
+        Ok(Applied {
+            annotations,
+            pages: None,
+            undo,
+        })
+    }
+}
+
+/// Makes sure that no page goes missing: in damaged files the parser can find fewer pages than
+/// PDFium shows.
+fn complete(source: Source, shown: usize) -> Result<Source, EngineError> {
+    if source.page_count() == shown {
+        Ok(source)
+    } else {
+        Err(EngineError::NotEditable("the page tree is damaged".into()))
+    }
+}
+
+/// Reports progress; fails when the caller wants to stop.
+fn step(progress: Progress<'_>, done: u32, total: u32) -> Result<(), EngineError> {
+    if progress(done, total) {
+        Ok(())
+    } else {
+        Err(EngineError::Cancelled)
     }
 }
 

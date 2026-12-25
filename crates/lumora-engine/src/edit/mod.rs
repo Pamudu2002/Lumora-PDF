@@ -5,16 +5,26 @@
 //! back the exact objects a change replaced.
 
 mod appearance;
+mod assemble;
+mod compress;
+mod copy;
+mod draft;
 mod draw;
 mod geometry;
 mod incremental;
 mod metrics;
 mod ops;
+mod outline;
+mod pages;
 mod read;
 mod stamp;
+mod store;
 mod time;
 mod xfdf;
 
+pub(crate) use assemble::{Assembly, plan, write as write_document};
+pub(crate) use compress::compress;
+pub(crate) use copy::Source;
 pub use stamp::picture_size;
 
 use std::collections::BTreeMap;
@@ -30,16 +40,31 @@ use crate::engine::UnsavedChanges;
 use crate::error::EngineError;
 use crate::types::{PageIndex, PageSize};
 use geometry::PageGeometry;
-
-/// References followed before giving up (hostile files contain loops).
-const MAX_REFERENCE_DEPTH: usize = 32;
-/// Page tree levels searched for inherited attributes.
-const MAX_TREE_DEPTH: usize = 64;
+use store::ObjectStore;
 
 /// The objects one change replaced, with their previous values. Opaque outside the engine; giving
 /// it back undoes the change.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ObjectPatch(Vec<(ObjectId, Object)>);
+pub struct ObjectPatch {
+    objects: Vec<(ObjectId, Object)>,
+    /// The pages before the change, when it was about pages.
+    pages: Option<Vec<ObjectId>>,
+}
+
+impl ObjectPatch {
+    /// A change that isn't about pages.
+    fn new(objects: Vec<(ObjectId, Object)>) -> Self {
+        Self {
+            objects,
+            pages: None,
+        }
+    }
+
+    /// True when the change adds, removes, reorders, turns or crops pages.
+    pub fn changes_pages(&self) -> bool {
+        self.pages.is_some()
+    }
+}
 
 /// The size and time of a file, to notice changes made by other programs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,7 +128,63 @@ fn parse(bytes: &[u8], password: Option<&str>) -> Result<Document, EngineError> 
         Document::load_mem_with_options(bytes, options)
     }))
     .map_err(|_| EngineError::NotEditable("the parser failed on this file".into()))?
-    .map_err(|e| EngineError::NotEditable(format!("the file could not be parsed: {e}")))
+    .map_err(|e| match e {
+        lopdf::Error::InvalidPassword if password.is_some() => EngineError::WrongPassword,
+        lopdf::Error::InvalidPassword => EngineError::PasswordRequired,
+        e => EngineError::NotEditable(format!("the file could not be parsed: {e}")),
+    })
+}
+
+/// Parses a PDF whose contents are about to be used, which a password may prevent.
+pub(crate) fn parse_unlocked(
+    bytes: &[u8],
+    password: Option<&str>,
+) -> Result<Document, EngineError> {
+    let mut document = parse(bytes, password)?;
+    if document.is_encrypted() {
+        return Err(if password.is_some() {
+            EngineError::WrongPassword
+        } else {
+            EngineError::PasswordRequired
+        });
+    }
+    if document.encryption_state.is_none() {
+        find_lost_streams(&mut document, bytes);
+    }
+    Ok(document)
+}
+
+/// Fills in streams whose length is missing or wrong, which the parser leaves empty. Like viewers,
+/// takes everything up to `endstream`.
+fn find_lost_streams(document: &mut Document, bytes: &[u8]) {
+    const END: &[u8] = b"endstream";
+    for object in document.objects.values_mut() {
+        let Object::Stream(stream) = object else {
+            continue;
+        };
+        let empty_on_purpose = stream.dict.get(b"Length").and_then(Object::as_i64).ok() == Some(0);
+        if !stream.content.is_empty() || empty_on_purpose {
+            continue;
+        }
+        let Some(rest) = stream.start_position.and_then(|start| bytes.get(start..)) else {
+            continue;
+        };
+        let Some(end) = rest.windows(END.len()).position(|w| w == END) else {
+            continue;
+        };
+        let content = &rest[..end];
+        let content = content.strip_suffix(b"\n").unwrap_or(content);
+        let content = content.strip_suffix(b"\r").unwrap_or(content);
+        if !content.is_empty() {
+            stream.set_content(content.to_vec());
+        }
+    }
+}
+
+impl ObjectStore for EditState {
+    fn object(&self, id: ObjectId) -> Option<&Object> {
+        self.changed.get(&id).or_else(|| self.base.get(&id))
+    }
 }
 
 impl EditState {
@@ -120,7 +201,7 @@ impl EditState {
         }
         let document = parse(&bytes, password)?;
 
-        let pages: Vec<ObjectId> = document.get_pages().into_values().collect();
+        let catalog = document.catalog().cloned().unwrap_or_default();
         let encrypt_id = document
             .encryption_state
             .as_ref()
@@ -131,8 +212,6 @@ impl EditState {
             || (document.encryption_state.is_some() && encrypt_id.is_none())
         {
             Some("the file's encryption is not supported for editing")
-        } else if pages.len() != sizes.len() {
-            Some("the page tree is damaged")
         } else {
             None
         };
@@ -154,7 +233,7 @@ impl EditState {
                 stream.content = Vec::new();
             }
         }
-        Ok(Self {
+        let mut state = Self {
             path: path.to_path_buf(),
             stamp,
             changed: BTreeMap::new(),
@@ -170,9 +249,24 @@ impl EditState {
             xref_stream,
             next_id: document.max_id.saturating_add(1).max(size_entry),
             base,
-            pages,
+            pages: Vec::new(),
             sizes,
-        })
+        };
+        state.pages = state.pages_of(&catalog);
+        if state.pages.len() != state.sizes.len() {
+            state.read_only = Some("the page tree is damaged");
+        }
+        Ok(state)
+    }
+
+    /// Number of pages with the current changes.
+    pub(crate) fn page_count(&self) -> usize {
+        self.pages.len()
+    }
+
+    /// Takes over PDFium's display sizes after a change to the pages.
+    pub(crate) fn set_sizes(&mut self, sizes: Vec<PageSize>) {
+        self.sizes = sizes;
     }
 
     /// Length of the file the changes are appended to.
@@ -196,25 +290,6 @@ impl EditState {
         }
     }
 
-    fn object(&self, id: ObjectId) -> Option<&Object> {
-        self.changed.get(&id).or_else(|| self.base.get(&id))
-    }
-
-    /// Follows references; anything missing or circular is `Null`.
-    fn resolve<'a>(&'a self, mut object: &'a Object) -> &'a Object {
-        const NULL: &Object = &Object::Null;
-        for _ in 0..MAX_REFERENCE_DEPTH {
-            match object {
-                Object::Reference(id) => match self.object(*id) {
-                    Some(next) => object = next,
-                    None => return NULL,
-                },
-                _ => return object,
-            }
-        }
-        NULL
-    }
-
     fn page_id(&self, page: PageIndex) -> Option<ObjectId> {
         self.pages.get(page as usize).copied()
     }
@@ -228,74 +303,30 @@ impl EditState {
             .map_or(&[], Vec::as_slice)
     }
 
-    /// A page attribute, looked up through the page tree.
-    fn inherited(&self, page_id: ObjectId, key: &[u8]) -> Option<&Object> {
-        let mut dict = self.object(page_id)?.as_dict().ok()?;
-        for _ in 0..MAX_TREE_DEPTH {
-            if let Ok(value) = dict.get(key) {
-                return Some(self.resolve(value));
-            }
-            dict = self.resolve(dict.get(b"Parent").ok()?).as_dict().ok()?;
-        }
-        None
-    }
-
-    /// A page box, normalized; `None` when missing or empty.
-    fn page_box(&self, page_id: ObjectId, key: &[u8]) -> Option<[f64; 4]> {
-        let values = self.inherited(page_id, key)?.as_array().ok()?;
-        let mut v = [0.0; 4];
-        for (slot, value) in v.iter_mut().zip(values.get(..4)?) {
-            *slot = self.resolve(value).as_float_f64().ok()?;
-        }
-        let out = [
-            v[0].min(v[2]),
-            v[1].min(v[3]),
-            v[0].max(v[2]),
-            v[1].max(v[3]),
-        ];
-        (out.iter().all(|c| c.is_finite()) && out[2] > out[0] && out[3] > out[1]).then_some(out)
-    }
-
     /// How display points map to page space, using the same box rules as PDFium.
     fn geometry(&self, page: PageIndex) -> Option<PageGeometry> {
         let page_id = self.page_id(page)?;
         let size = *self.sizes.get(page as usize)?;
-        let media = self
-            .page_box(page_id, b"MediaBox")
-            .unwrap_or([0.0, 0.0, 612.0, 792.0]);
-        let shown = match self.page_box(page_id, b"CropBox") {
-            Some(crop) => {
-                let both = [
-                    media[0].max(crop[0]),
-                    media[1].max(crop[1]),
-                    media[2].min(crop[2]),
-                    media[3].min(crop[3]),
-                ];
-                if both[2] > both[0] && both[3] > both[1] {
-                    both
-                } else {
-                    media
-                }
-            }
-            None => media,
-        };
-        let rotate = self
-            .inherited(page_id, b"Rotate")
-            .and_then(|o| o.as_float_f64().ok())
-            .unwrap_or(0.0) as i64;
+        let shown = self.shown_box(page_id);
+        let rotate = self.rotation(page_id);
         Some(PageGeometry::new(shown, rotate, size))
     }
 
     /// Sets objects and returns what they replaced. Swapping the result back undoes it.
     pub(crate) fn swap(&mut self, patch: ObjectPatch) -> ObjectPatch {
-        let mut previous = Vec::with_capacity(patch.0.len());
-        for (id, object) in patch.0 {
+        let mut previous = Vec::with_capacity(patch.objects.len());
+        for (id, object) in patch.objects {
             previous.push((id, self.object(id).cloned().unwrap_or(Object::Null)));
             self.changed.insert(id, object);
         }
         // Undone in reverse, in case one id appears twice.
         previous.reverse();
-        ObjectPatch(previous)
+        ObjectPatch {
+            objects: previous,
+            pages: patch
+                .pages
+                .map(|pages| std::mem::replace(&mut self.pages, pages)),
+        }
     }
 
     /// The changed objects that differ from the file.
@@ -411,19 +442,24 @@ impl EditState {
             ));
         }
         self.next_id = self.next_id.max(after.max_id.saturating_add(1));
+        let after = copy::Source::new(after)?;
+        let pages = after.page_ids().to_vec();
         let mut patch: Vec<(ObjectId, Object)> = before
             .objects
             .keys()
-            .filter(|id| !after.objects.contains_key(id))
+            .filter(|id| after.object(**id).is_none())
             .map(|id| (*id, Object::Null))
             .collect();
-        for (id, object) in after.objects {
+        for (id, object) in after.into_objects() {
             // The cross-reference stream belongs to the bytes, not to the document.
             let is_xref = matches!(&object, Object::Stream(s) if s.dict.has_type(b"XRef"));
             if !is_xref && before.objects.get(&id) != Some(&object) {
                 patch.push((id, object));
             }
         }
-        Ok(ObjectPatch(patch))
+        Ok(ObjectPatch {
+            objects: patch,
+            pages: Some(pages),
+        })
     }
 }

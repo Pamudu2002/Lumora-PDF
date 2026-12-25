@@ -29,6 +29,16 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::editing::redo_edit,
             commands::editing::save_document,
             commands::editing::save_document_as,
+            commands::pages::edit_pages,
+            commands::files::cancel_job,
+            commands::files::inspect_file,
+            commands::files::merge_files,
+            commands::files::extract_pages,
+            commands::files::plan_split,
+            commands::files::split_document,
+            commands::files::compress_document,
+            commands::files::save_compressed,
+            commands::files::discard_compressed,
             commands::recovery::list_recoverable,
             commands::recovery::recover_changes,
             commands::recovery::discard_recoverable,
@@ -46,6 +56,7 @@ pub fn builder() -> Builder<tauri::Wry> {
         .events(collect_events![
             logging::AppErrorEvent,
             commands::search::SearchProgressEvent,
+            commands::files::JobProgressEvent,
             commands::os_files::OpenFilesEvent
         ])
 }
