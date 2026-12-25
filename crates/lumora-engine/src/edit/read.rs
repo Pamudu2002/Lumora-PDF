@@ -5,8 +5,10 @@ use lopdf::{Dictionary, Object, ObjectId, decode_text_string};
 
 use super::EditState;
 use super::geometry::{PageGeometry, PagePoint};
-use crate::annotation::{Annotation, AnnotationKind, Color, MarkupStyle, Point};
-use crate::content::{Rect, format_pdf_date};
+use crate::annotation::{
+    Annotation, AnnotationKind, Color, LineEnding, MarkupStyle, Point, TextAlign, TextFont,
+};
+use crate::content::Rect;
 use crate::types::PageIndex;
 
 /// Annotations read per page.
@@ -76,7 +78,13 @@ impl EditState {
             return None;
         }
         let flags = self.number(dict, b"F").unwrap_or(0.0) as i64;
-        if flags & FLAG_HIDDEN != 0 {
+        let reply_to = dict
+            .get(b"IRT")
+            .and_then(Object::as_reference)
+            .ok()
+            .map(format_id);
+        // Replies are hidden on the page but belong in the list of comments.
+        if flags & FLAG_HIDDEN != 0 && reply_to.is_none() {
             return None;
         }
         let corners = self.points(dict, b"Rect");
@@ -86,7 +94,12 @@ impl EditState {
             page,
             kind: self.kind(dict, &subtype, geometry, rect),
             rect,
-            color: self.color(dict, b"C"),
+            // A text box keeps its text color in the default appearance; /C is its background.
+            color: if subtype == "FreeText" {
+                Some(self.default_look(dict).color)
+            } else {
+                self.color(dict, b"C")
+            },
             opacity: self
                 .number(dict, b"CA")
                 .map_or(1.0, |v| v.clamp(0.0, 1.0) as f32),
@@ -95,12 +108,8 @@ impl EditState {
             modified: self
                 .text(dict, b"M")
                 .or_else(|| self.text(dict, b"CreationDate"))
-                .map(|d| format_pdf_date(&d)),
-            reply_to: dict
-                .get(b"IRT")
-                .and_then(Object::as_reference)
-                .ok()
-                .map(format_id),
+                .and_then(|d| iso_date(&d)),
+            reply_to,
             state: self.text(dict, b"State"),
             editable: object_id.is_some() && flags & (FLAG_READ_ONLY | FLAG_LOCKED) == 0,
         })
@@ -138,9 +147,21 @@ impl EditState {
             "Text" => AnnotationKind::Note {
                 icon: self.name(dict, b"Name").unwrap_or_else(|| "Note".into()),
             },
-            "FreeText" => AnnotationKind::FreeText {
-                font_size: self.text(dict, b"DA").and_then(|da| font_size(&da)),
-            },
+            "FreeText" => {
+                let look = self.default_look(dict);
+                let bordered = dict.has(b"BS") || dict.has(b"Border");
+                AnnotationKind::FreeText {
+                    font: look.font,
+                    font_size: look.size,
+                    align: match self.number(dict, b"Q").unwrap_or(0.0) as i64 {
+                        1 => TextAlign::Center,
+                        2 => TextAlign::Right,
+                        _ => TextAlign::Left,
+                    },
+                    width: if bordered { width } else { 0.0 },
+                    fill: self.color(dict, b"C"),
+                }
+            }
             "Ink" => AnnotationKind::Ink {
                 strokes: self
                     .array(dict, b"InkList")
@@ -159,7 +180,9 @@ impl EditState {
                     endings
                         .get(i)
                         .and_then(|o| self.resolve(o).as_name().ok())
-                        .map_or_else(|| "None".to_string(), lossy)
+                        .map_or(LineEnding::None, |name| {
+                            LineEnding::from_pdf_name(&lossy(name))
+                        })
                 };
                 let corner = Point {
                     x: rect.x,
@@ -191,7 +214,12 @@ impl EditState {
         }
     }
 
-    fn array<'a>(&'a self, dict: &'a Dictionary, key: &[u8]) -> &'a [Object] {
+    /// The font, size and color in a text box's default appearance.
+    fn default_look(&self, dict: &Dictionary) -> DefaultLook {
+        parse_default_look(&self.text(dict, b"DA").unwrap_or_default())
+    }
+
+    pub(super) fn array<'a>(&'a self, dict: &'a Dictionary, key: &[u8]) -> &'a [Object] {
         dict.get(key)
             .ok()
             .and_then(|o| self.resolve(o).as_array().ok())
@@ -207,7 +235,7 @@ impl EditState {
     }
 
     /// A text string with control characters (other than line breaks) removed.
-    fn text(&self, dict: &Dictionary, key: &[u8]) -> Option<String> {
+    pub(super) fn text(&self, dict: &Dictionary, key: &[u8]) -> Option<String> {
         let raw = decode_text_string(self.resolve(dict.get(key).ok()?)).ok()?;
         Some(
             raw.replace("\r\n", "\n")
@@ -226,7 +254,7 @@ impl EditState {
             .unwrap_or_default()
     }
 
-    fn pairs(&self, array: &Object) -> Vec<PagePoint> {
+    pub(super) fn pairs(&self, array: &Object) -> Vec<PagePoint> {
         let Ok(items) = array.as_array() else {
             return Vec::new();
         };
@@ -286,12 +314,111 @@ fn lossy(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// The size operand of `Tf` in a default appearance string such as "/Helv 12 Tf 0 g".
-fn font_size(da: &str) -> Option<f32> {
-    let tokens: Vec<&str> = da.split_whitespace().collect();
-    let at = tokens.iter().position(|t| *t == "Tf")?;
-    let size: f32 = tokens.get(at.checked_sub(1)?)?.parse().ok()?;
-    (size.is_finite() && size > 0.0).then_some(size)
+/// What a default appearance string such as "0 g /Helv 12 Tf" says.
+#[derive(Debug, PartialEq)]
+pub(super) struct DefaultLook {
+    pub font: TextFont,
+    pub size: f32,
+    pub color: Color,
+}
+
+pub(super) fn parse_default_look(da: &str) -> DefaultLook {
+    let mut look = DefaultLook {
+        font: TextFont::Sans,
+        size: 12.0,
+        color: Color { r: 0, g: 0, b: 0 },
+    };
+    let mut operands: Vec<&str> = Vec::new();
+    for token in da.split_whitespace() {
+        let last = |n: usize| -> Option<Vec<f64>> {
+            let from = operands.len().checked_sub(n)?;
+            operands[from..]
+                .iter()
+                .map(|v| v.parse::<f64>().ok().filter(|v| v.is_finite()))
+                .collect()
+        };
+        let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        match token {
+            "Tf" => {
+                if let Some(size) = last(1).map(|v| v[0] as f32).filter(|s| *s > 0.0) {
+                    look.size = size.clamp(2.0, 400.0);
+                }
+                let name = operands
+                    .len()
+                    .checked_sub(2)
+                    .map_or("", |i| operands[i])
+                    .to_ascii_lowercase();
+                look.font = if name.contains("cour") || name.contains("mono") {
+                    TextFont::Mono
+                } else if name.contains("ti") {
+                    TextFont::Serif
+                } else {
+                    TextFont::Sans
+                };
+            }
+            "g" => {
+                if let Some(v) = last(1) {
+                    let c = byte(v[0]);
+                    look.color = Color { r: c, g: c, b: c };
+                }
+            }
+            "rg" => {
+                if let Some(v) = last(3) {
+                    look.color = Color {
+                        r: byte(v[0]),
+                        g: byte(v[1]),
+                        b: byte(v[2]),
+                    };
+                }
+            }
+            "k" => {
+                if let Some(v) = last(4) {
+                    let mix = |i: usize| byte((1.0 - v[i]) * (1.0 - v[3]));
+                    look.color = Color {
+                        r: mix(0),
+                        g: mix(1),
+                        b: mix(2),
+                    };
+                }
+            }
+            operand => {
+                operands.push(operand);
+                continue;
+            }
+        }
+        operands.clear();
+    }
+    look
+}
+
+/// A PDF date (`D:YYYYMMDDHHmmSSOHH'mm'`) as ISO 8601, with the time zone when it has one.
+fn iso_date(raw: &str) -> Option<String> {
+    let raw = raw.trim().trim_start_matches("D:");
+    let length = raw.bytes().take_while(u8::is_ascii_digit).count();
+    let (digits, zone) = raw.split_at(length);
+    if length < 8 {
+        return None;
+    }
+    let part = |from: usize, to: usize| digits.get(from..to).unwrap_or("00");
+    let mut out = format!(
+        "{}-{}-{}T{}:{}:{}",
+        part(0, 4),
+        part(4, 6),
+        part(6, 8),
+        part(8, 10),
+        part(10, 12),
+        part(12, 14)
+    );
+    let offset: String = zone.chars().filter(char::is_ascii_digit).collect();
+    match zone.chars().next() {
+        Some('Z') => out.push('Z'),
+        Some(sign @ ('+' | '-')) if offset.len() >= 2 => {
+            let minutes = offset.get(2..4).unwrap_or("00");
+            out.push_str(&format!("{sign}{}:{minutes}", &offset[..2]));
+        }
+        _ => {}
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -306,9 +433,24 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_font_size() {
-        assert_eq!(font_size("0 g /Helv 12.5 Tf"), Some(12.5));
-        assert_eq!(font_size("Tf"), None);
-        assert_eq!(font_size("/Helv 0 Tf"), None);
+    fn reads_default_appearances() {
+        let look = parse_default_look("1 0 0 rg /TiRo 12.5 Tf");
+        assert_eq!((look.font, look.size), (TextFont::Serif, 12.5));
+        assert_eq!(look.color, Color { r: 255, g: 0, b: 0 });
+        assert_eq!(parse_default_look("/Cour 9 Tf 0.5 g").color.g, 128);
+        for broken in ["", "Tf", "rg", "/Helv 0 Tf", "x y z rg", "NaN g"] {
+            let look = parse_default_look(broken);
+            assert_eq!((look.font, look.size), (TextFont::Sans, 12.0), "{broken}");
+        }
+    }
+
+    #[test]
+    fn reads_dates_with_time_zones() {
+        let iso = |raw| iso_date(raw).unwrap();
+        assert_eq!(iso("D:20261225130101Z"), "2026-12-25T13:01:01Z");
+        assert_eq!(iso("D:20231005143000+05'30'"), "2023-10-05T14:30:00+05:30");
+        assert_eq!(iso("D:20231005"), "2023-10-05T00:00:00");
+        assert_eq!(iso_date("yesterday"), None);
+        assert_eq!(iso_date("D:é"), None);
     }
 }

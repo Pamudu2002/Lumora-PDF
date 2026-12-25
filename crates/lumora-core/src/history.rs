@@ -1,6 +1,6 @@
 //! Undo and redo: the [`Command`] trait and the [`History`] of one document.
 
-use lumora_engine::{DocId, EngineError, EngineOp, ObjectPatch, PdfEngine};
+use lumora_engine::{Applied, DocId, EngineError, EngineOp, ObjectPatch, PdfEngine};
 use serde::Serialize;
 
 /// Steps kept for undo; older ones are forgotten.
@@ -21,8 +21,8 @@ pub(crate) struct EngineCommand {
     op: Option<EngineOp>,
     /// Puts the document in the other state: undoes when applied, redoes when undone.
     patch: Option<ObjectPatch>,
-    /// The annotation the change was about, once applied.
-    pub(crate) annotation: Option<String>,
+    /// The annotations the change was about, once applied.
+    pub(crate) annotations: Vec<String>,
 }
 
 impl EngineCommand {
@@ -30,7 +30,16 @@ impl EngineCommand {
         Self {
             op: Some(op),
             patch: None,
-            annotation: None,
+            annotations: Vec::new(),
+        }
+    }
+
+    /// A change that has already been made.
+    pub(crate) fn made(applied: Applied) -> Self {
+        Self {
+            op: None,
+            patch: Some(applied.undo),
+            annotations: applied.annotations,
         }
     }
 
@@ -53,7 +62,7 @@ impl Command for EngineCommand {
         let applied = engine.apply(doc, op.clone())?;
         self.op = None;
         self.patch = Some(applied.undo);
-        self.annotation = Some(applied.annotation);
+        self.annotations = applied.annotations;
         Ok(())
     }
 

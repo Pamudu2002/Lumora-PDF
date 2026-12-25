@@ -57,8 +57,12 @@ pub async fn close_document(state: State<'_, AppState>, doc_id: DocId) -> Result
     core.searches.cancel(doc_id);
     let documents = Arc::clone(&core.documents);
     let tiles = Arc::clone(&core.tiles);
+    let journal = state.journal();
     blocking(move || {
         documents.close(doc_id)?;
+        if let Some(journal) = journal {
+            journal.forget(doc_id);
+        }
         tiles.forget_doc(doc_id);
         Ok(())
     })

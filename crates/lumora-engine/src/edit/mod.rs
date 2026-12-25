@@ -5,11 +5,17 @@
 //! back the exact objects a change replaced.
 
 mod appearance;
+mod draw;
 mod geometry;
 mod incremental;
+mod metrics;
 mod ops;
 mod read;
+mod stamp;
 mod time;
+mod xfdf;
+
+pub use stamp::picture_size;
 
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -18,6 +24,9 @@ use std::time::SystemTime;
 
 use lopdf::{Dictionary, Document, EncryptionState, LoadOptions, Object, ObjectId, encryption};
 
+use crate::annotation::Annotation;
+use crate::content::Rect;
+use crate::engine::UnsavedChanges;
 use crate::error::EngineError;
 use crate::types::{PageIndex, PageSize};
 use geometry::PageGeometry;
@@ -46,6 +55,11 @@ impl FileStamp {
             len: meta.len(),
             modified: meta.modified().ok(),
         })
+    }
+
+    fn modified_ms(self) -> Option<u64> {
+        let since = self.modified?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+        u64::try_from(since.as_millis()).ok()
     }
 }
 
@@ -78,6 +92,20 @@ pub(crate) fn io_error(e: std::io::Error) -> EngineError {
     }
 }
 
+/// Parses a whole PDF file.
+fn parse(bytes: &[u8], password: Option<&str>) -> Result<Document, EngineError> {
+    let options = LoadOptions {
+        password: password.map(str::to_string),
+        ..LoadOptions::default()
+    };
+    // The parser reads untrusted input; a panic in it must not take the caller down.
+    catch_unwind(AssertUnwindSafe(|| {
+        Document::load_mem_with_options(bytes, options)
+    }))
+    .map_err(|_| EngineError::NotEditable("the parser failed on this file".into()))?
+    .map_err(|e| EngineError::NotEditable(format!("the file could not be parsed: {e}")))
+}
+
 impl EditState {
     /// Parses the file at `path`. `sizes` are PDFium's display sizes of the pages.
     pub(crate) fn load(
@@ -90,16 +118,7 @@ impl EditState {
         if bytes.len() as u64 != stamp.len {
             return Err(EngineError::ChangedOnDisk);
         }
-        let options = LoadOptions {
-            password: password.map(str::to_string),
-            ..LoadOptions::default()
-        };
-        // The parser reads untrusted input; a panic in it must not take the caller down.
-        let document = catch_unwind(AssertUnwindSafe(|| {
-            Document::load_mem_with_options(&bytes, options)
-        }))
-        .map_err(|_| EngineError::NotEditable("the parser failed on this file".into()))?
-        .map_err(|e| EngineError::NotEditable(format!("the file could not be parsed: {e}")))?;
+        let document = parse(&bytes, password)?;
 
         let pages: Vec<ObjectId> = document.get_pages().into_values().collect();
         let encrypt_id = document
@@ -320,8 +339,8 @@ impl EditState {
         incremental::section(&append, &objects).map(Some)
     }
 
-    /// Records that the file on disk now holds the current changes.
-    pub(crate) fn mark_saved(&mut self) -> Result<(), EngineError> {
+    /// Records that the file at `path` now holds the current changes.
+    pub(crate) fn mark_saved(&mut self, path: &Path) -> Result<(), EngineError> {
         if let Some(section) = self.section()? {
             self.prev_xref = section.xref;
             self.ends_with_newline = true;
@@ -329,7 +348,82 @@ impl EditState {
             self.next_id = self.next_id.saturating_add(u32::from(self.xref_stream));
         }
         self.base.append(&mut self.changed);
+        self.path = path.to_path_buf();
         self.stamp = FileStamp::read(&self.path)?;
         Ok(())
+    }
+
+    /// The annotations of every page.
+    pub(crate) fn all_annotations(&self) -> Vec<Annotation> {
+        (0..self.pages.len() as PageIndex)
+            .flat_map(|page| self.annotations(page))
+            .collect()
+    }
+
+    /// Display rectangles of a page in page space.
+    pub(crate) fn page_areas(
+        &self,
+        page: PageIndex,
+        rects: &[Rect],
+    ) -> Result<Vec<[f64; 4]>, EngineError> {
+        let geometry = self.geometry(page).ok_or(EngineError::PageOutOfRange {
+            page,
+            page_count: self.pages.len() as u32,
+        })?;
+        Ok(rects
+            .iter()
+            .filter(|r| r.is_finite())
+            .map(|r| geometry.rect_to_page(r))
+            .collect())
+    }
+
+    /// The changes since the last save, for crash recovery.
+    pub(crate) fn unsaved(&self) -> Result<Option<UnsavedChanges>, EngineError> {
+        let bytes = self.appended_bytes()?;
+        Ok((!bytes.is_empty()).then(|| UnsavedChanges {
+            base_len: self.stamp.len,
+            base_modified_ms: self.stamp.modified_ms(),
+            bytes,
+        }))
+    }
+
+    /// The patch that brings back unsaved changes kept by [`EditState::unsaved`]: every object
+    /// that differs between the file and the file with those bytes appended.
+    pub(crate) fn recovered(
+        &mut self,
+        changes: &UnsavedChanges,
+        password: Option<&str>,
+    ) -> Result<ObjectPatch, EngineError> {
+        self.check_editable()?;
+        self.check_unchanged_on_disk()?;
+        if changes.base_len != self.stamp.len
+            || changes.base_modified_ms != self.stamp.modified_ms()
+        {
+            return Err(EngineError::ChangedOnDisk);
+        }
+        let mut bytes = std::fs::read(&self.path).map_err(io_error)?;
+        let before = parse(&bytes, password)?;
+        bytes.extend_from_slice(&changes.bytes);
+        let after = parse(&bytes, password)?;
+        if after.xref_recovery.is_some() {
+            return Err(EngineError::NotEditable(
+                "the recovery data is damaged".into(),
+            ));
+        }
+        self.next_id = self.next_id.max(after.max_id.saturating_add(1));
+        let mut patch: Vec<(ObjectId, Object)> = before
+            .objects
+            .keys()
+            .filter(|id| !after.objects.contains_key(id))
+            .map(|id| (*id, Object::Null))
+            .collect();
+        for (id, object) in after.objects {
+            // The cross-reference stream belongs to the bytes, not to the document.
+            let is_xref = matches!(&object, Object::Stream(s) if s.dict.has_type(b"XRef"));
+            if !is_xref && before.objects.get(&id) != Some(&object) {
+                patch.push((id, object));
+            }
+        }
+        Ok(ObjectPatch(patch))
     }
 }

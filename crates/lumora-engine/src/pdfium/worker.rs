@@ -287,12 +287,15 @@ impl<'p> Worker<'p> {
         Ok(())
     }
 
-    /// Moves the finished `temp` file over the document's file and opens the result. PDFium's
-    /// handle on the old file is closed first, because Windows won't replace a file in use.
+    /// Moves the finished `temp` file to `target` and opens the result. `original` is the file the
+    /// document was opened from, usually the same one; PDFium's handle on it is closed first,
+    /// because Windows won't replace a file in use.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn replace_file(
         &mut self,
         doc: DocId,
-        path: &Path,
+        original: &Path,
+        target: &Path,
         password: Option<&str>,
         temp: TempFile,
         base_len: u64,
@@ -309,11 +312,11 @@ impl<'p> Worker<'p> {
         open.pages.clear();
         open.doc = empty;
 
-        let moved = temp.replace(path);
+        let moved = temp.replace(target);
         let reopened = if moved.is_ok() {
-            self.load_appended(path, password, saved_len, Vec::new())
+            self.load_appended(target, password, saved_len, Vec::new())
         } else {
-            self.load_appended(path, password, base_len, tail)
+            self.load_appended(original, password, base_len, tail)
         };
         match reopened {
             Ok(new) => self.doc_mut(doc)?.doc = new,
@@ -365,6 +368,18 @@ impl<'p> Worker<'p> {
         let open = self.doc_mut(doc)?;
         let size = open.check_page(page)?;
         extract::page_text(open.page(page)?, size)
+    }
+
+    /// The text inside some areas, given in page space as `[x0, y0, x1, y1]`.
+    pub(super) fn text_inside(
+        &mut self,
+        doc: DocId,
+        page: PageIndex,
+        areas: &[[f64; 4]],
+    ) -> Result<String, EngineError> {
+        let open = self.doc_mut(doc)?;
+        open.check_page(page)?;
+        extract::text_inside(open.page(page)?, areas)
     }
 
     pub(super) fn search_page(

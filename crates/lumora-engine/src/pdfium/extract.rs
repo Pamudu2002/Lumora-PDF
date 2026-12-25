@@ -98,6 +98,24 @@ pub(super) fn page_text(page: &PdfPage<'_>, size: PageSize) -> Result<PageText, 
     Ok(PageText { runs })
 }
 
+/// The text inside some page-space areas, as one line.
+pub(super) fn text_inside(page: &PdfPage<'_>, areas: &[[f64; 4]]) -> Result<String, EngineError> {
+    let text = page.text().map_err(text_err)?;
+    let mut words: Vec<String> = Vec::new();
+    for [x0, y0, x1, y1] in areas {
+        // Slightly smaller, so letters that only touch the edge stay out.
+        let (dx, dy) = ((x1 - x0).min(2.0) * 0.1, (y1 - y0) * 0.2);
+        let found = text.inside_rect(PdfRect::new_from_values(
+            (y0 + dy) as f32,
+            (x0 + dx) as f32,
+            (y1 - dy) as f32,
+            (x1 - dx) as f32,
+        ));
+        words.extend(clean_text(&found).split_whitespace().map(str::to_string));
+    }
+    Ok(words.join(" "))
+}
+
 /// Replaces control characters (PDFs contain plenty) with spaces.
 fn clean_text(s: &str) -> String {
     s.chars()

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use common::{TestPage, engine, repo_root, temp_dir, write_pdf};
 use lumora_engine::{
     Annotation, AnnotationChanges, AnnotationKind, Color, EngineError, EngineOp, MarkupStyle,
-    NewMarkup, OpenOptions, PdfEngine, PdfiumEngine, Rect,
+    NewAnnotation, OpenOptions, PdfEngine, PdfiumEngine, Rect,
 };
 
 const YELLOW: Color = Color {
@@ -28,21 +28,32 @@ fn open(engine: &PdfiumEngine, path: &Path) -> u32 {
     engine.open(path, OpenOptions::default()).unwrap().0
 }
 
-fn markup(style: MarkupStyle, rect: Rect, color: Color) -> NewMarkup {
-    NewMarkup {
-        style,
-        rects: vec![rect],
+fn markup(style: MarkupStyle, rect: Rect, color: Color) -> NewAnnotation {
+    NewAnnotation {
+        kind: AnnotationKind::Markup {
+            style,
+            rects: vec![rect],
+        },
+        rect: None,
         color,
         opacity: 1.0,
         contents: String::new(),
         author: None,
+        reply_to: None,
+        state: None,
     }
 }
 
-fn add(engine: &PdfiumEngine, doc: u32, page: u32, markup: NewMarkup) -> lumora_engine::Applied {
-    engine
-        .apply(doc, EngineOp::AddMarkup { page, markup })
-        .unwrap()
+fn adding(page: u32, annotation: NewAnnotation) -> EngineOp {
+    EngineOp::AddAnnotation {
+        page,
+        annotation,
+        image: None,
+    }
+}
+
+fn add(engine: &PdfiumEngine, doc: u32, page: u32, new: NewAnnotation) -> lumora_engine::Applied {
+    engine.apply(doc, adding(page, new)).unwrap()
 }
 
 const AREA: Rect = Rect {
@@ -176,7 +187,7 @@ fn changes_undo_and_redo_exactly() {
     mark.author = Some("Zoë".into());
     let added = add(&engine, doc, 0, mark);
     let first = engine.annotations(doc, 0).unwrap();
-    assert_eq!(first[0].id, added.annotation);
+    assert_eq!(first[0].id, added.annotations[0]);
     assert_eq!(first[0].contents, "Größe ✓\nsecond line");
     assert_eq!(first[0].author.as_deref(), Some("Zoë"));
     assert!(first[0].editable && first[0].modified.is_some());
@@ -186,11 +197,12 @@ fn changes_undo_and_redo_exactly() {
             doc,
             EngineOp::UpdateAnnotation {
                 page: 0,
-                id: added.annotation.clone(),
+                id: added.annotations[0].clone(),
                 changes: AnnotationChanges {
                     color: Some(RED),
                     opacity: Some(0.5),
                     contents: Some("Short".into()),
+                    ..AnnotationChanges::default()
                 },
             },
         )
@@ -206,7 +218,7 @@ fn changes_undo_and_redo_exactly() {
             doc,
             EngineOp::DeleteAnnotation {
                 page: 0,
-                id: added.annotation,
+                id: added.annotations[0].clone(),
             },
         )
         .unwrap();
@@ -272,7 +284,7 @@ fn saving_appends_and_undo_still_works_after_it() {
     assert_eq!(marks(&path).len(), 2);
 
     // Remove the first mark after it was saved, save, and bring it back.
-    let id = added.annotation;
+    let id = added.annotations[0].clone();
     let deleted = engine
         .apply(doc, EngineOp::DeleteAnnotation { page: 0, id })
         .unwrap();
@@ -321,35 +333,34 @@ fn rejects_bad_requests_without_changing_anything() {
     let doc = open(&engine, &blank_pdf("edit-invalid"));
     let good = markup(MarkupStyle::Highlight, AREA, YELLOW);
     let bad = [
-        NewMarkup {
-            rects: vec![],
+        NewAnnotation {
+            kind: AnnotationKind::Markup {
+                style: MarkupStyle::Highlight,
+                rects: vec![],
+            },
             ..good.clone()
         },
-        NewMarkup {
-            rects: vec![Rect {
+        markup(
+            MarkupStyle::Highlight,
+            Rect {
                 x: f32::NAN,
                 ..AREA
-            }],
-            ..good.clone()
-        },
-        NewMarkup {
+            },
+            YELLOW,
+        ),
+        NewAnnotation {
             opacity: 2.0,
             ..good.clone()
         },
     ];
-    for markup in bad {
-        let op = EngineOp::AddMarkup { page: 0, markup };
+    for new in bad {
         assert!(matches!(
-            engine.apply(doc, op),
+            engine.apply(doc, adding(0, new)),
             Err(EngineError::InvalidRequest(_))
         ));
     }
-    let op = EngineOp::AddMarkup {
-        page: 9,
-        markup: good,
-    };
     assert!(matches!(
-        engine.apply(doc, op),
+        engine.apply(doc, adding(9, good)),
         Err(EngineError::PageOutOfRange { .. })
     ));
     for id in ["1.0", "999.0", "nonsense"] {
@@ -448,13 +459,13 @@ fn mark_corpus_part(part: usize) {
             height: size.height_pt * 0.5,
         };
         let count = engine.annotations(doc, 0).map_or(0, |a| a.len());
-        let op = EngineOp::AddMarkup {
-            page: 0,
-            markup: NewMarkup {
+        let op = adding(
+            0,
+            NewAnnotation {
                 contents: "Prüfung".into(),
                 ..markup(MarkupStyle::Highlight, area, YELLOW)
             },
-        };
+        );
         let added = match engine.apply(doc, op) {
             Ok(added) => added,
             Err(EngineError::NotEditable(why)) => {
@@ -479,7 +490,7 @@ fn mark_corpus_part(part: usize) {
         match engine.open(&copy, options()) {
             Ok((doc, after)) => {
                 let found = engine.annotations(doc, 0).unwrap();
-                let ours = found.iter().find(|a| a.id == added.annotation);
+                let ours = found.iter().find(|a| a.id == added.annotations[0]);
                 if after.page_count != info.page_count
                     || after.is_encrypted != info.is_encrypted
                     || found.len() != count + 1

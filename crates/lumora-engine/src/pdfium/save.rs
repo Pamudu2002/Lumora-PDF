@@ -40,18 +40,23 @@ fn save_error(e: io::Error) -> EngineError {
     EngineError::Save(e.to_string())
 }
 
-/// Writes the first `base_len` bytes of `original` and then `tail` to `<original>.lumora-tmp`.
+/// Writes the first `base_len` bytes of `original` and then `tail` to `<target>.lumora-tmp`.
 pub(super) fn write_temp(
     original: &Path,
+    target: &Path,
     base_len: u64,
     tail: &[u8],
 ) -> Result<TempFile, EngineError> {
     // Renaming replaces a read-only file on some systems; respect the attribute instead.
-    let permissions = fs::metadata(original).map_err(save_error)?.permissions();
-    if permissions.readonly() {
+    let permissions = match fs::metadata(target) {
+        Ok(meta) => Some(meta.permissions()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(save_error(e)),
+    };
+    if permissions.as_ref().is_some_and(fs::Permissions::readonly) {
         return Err(EngineError::Save("the file is read-only".into()));
     }
-    let mut name = original.as_os_str().to_owned();
+    let mut name = target.as_os_str().to_owned();
     name.push(".lumora-tmp");
     let path = PathBuf::from(name);
     let mut source = File::open(original).map_err(save_error)?.take(base_len);
@@ -68,7 +73,9 @@ pub(super) fn write_temp(
         return Err(EngineError::ChangedOnDisk);
     }
     file.write_all(tail).map_err(save_error)?;
-    fs::set_permissions(temp.path(), permissions).map_err(save_error)?;
+    if let Some(permissions) = permissions {
+        fs::set_permissions(temp.path(), permissions).map_err(save_error)?;
+    }
     file.sync_all().map_err(save_error)?;
     Ok(temp)
 }

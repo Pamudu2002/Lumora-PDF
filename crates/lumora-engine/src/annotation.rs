@@ -46,6 +46,93 @@ pub enum MarkupStyle {
     Squiggly,
 }
 
+/// The typeface of a text box. These are standard PDF fonts, so nothing is embedded.
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextFont {
+    /// Helvetica.
+    #[default]
+    Sans,
+    /// Times.
+    Serif,
+    /// Courier.
+    Mono,
+}
+
+/// How the lines of a text box are aligned.
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextAlign {
+    /// To the left edge.
+    #[default]
+    Left,
+    /// Centered.
+    Center,
+    /// To the right edge.
+    Right,
+}
+
+/// The shape at an end of a line.
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LineEnding {
+    /// Nothing.
+    #[default]
+    None,
+    /// A filled square.
+    Square,
+    /// A filled circle.
+    Circle,
+    /// A filled diamond.
+    Diamond,
+    /// An arrowhead of two lines.
+    OpenArrow,
+    /// A filled arrowhead.
+    ClosedArrow,
+    /// A short line across the end.
+    Butt,
+    /// An open arrowhead pointing back along the line.
+    ReverseOpenArrow,
+    /// A filled arrowhead pointing back along the line.
+    ReverseClosedArrow,
+    /// A short slanted line.
+    Slash,
+}
+
+impl LineEnding {
+    const NAMES: [(Self, &'static str); 10] = [
+        (Self::None, "None"),
+        (Self::Square, "Square"),
+        (Self::Circle, "Circle"),
+        (Self::Diamond, "Diamond"),
+        (Self::OpenArrow, "OpenArrow"),
+        (Self::ClosedArrow, "ClosedArrow"),
+        (Self::Butt, "Butt"),
+        (Self::ReverseOpenArrow, "ROpenArrow"),
+        (Self::ReverseClosedArrow, "RClosedArrow"),
+        (Self::Slash, "Slash"),
+    ];
+
+    /// The name used in PDF and XFDF files.
+    pub(crate) fn pdf_name(self) -> &'static str {
+        Self::NAMES
+            .iter()
+            .find(|(ending, _)| *ending == self)
+            .map_or("None", |(_, name)| name)
+    }
+
+    /// The ending with this PDF name; anything unknown is `None`.
+    pub(crate) fn from_pdf_name(name: &str) -> Self {
+        Self::NAMES
+            .iter()
+            .find(|(_, known)| *known == name)
+            .map_or(Self::None, |(ending, _)| *ending)
+    }
+}
+
 /// What an annotation is, with the data specific to its type.
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -62,15 +149,24 @@ pub enum AnnotationKind {
         /// The marked areas, one per line of text.
         rects: Vec<Rect>,
     },
-    /// A sticky note.
+    /// A sticky note, or a reply to another annotation.
     Note {
         /// The icon's name, e.g. "Comment".
         icon: String,
     },
-    /// Text written on the page.
+    /// Text written on the page. The annotation's color is the color of the text and border, and
+    /// its contents are the text.
     FreeText {
-        /// Text size in points, if the file states one.
-        font_size: Option<f32>,
+        /// Typeface.
+        font: TextFont,
+        /// Text size in points.
+        font_size: f32,
+        /// Line alignment.
+        align: TextAlign,
+        /// Border width in points; 0 for none.
+        width: f32,
+        /// Background color, if filled.
+        fill: Option<Color>,
     },
     /// Freehand strokes.
     Ink {
@@ -101,10 +197,10 @@ pub enum AnnotationKind {
         end: Point,
         /// Line width in points.
         width: f32,
-        /// The ending drawn at the start, e.g. "None" or "OpenArrow".
-        start_ending: String,
+        /// The ending drawn at the start.
+        start_ending: LineEnding,
         /// The ending drawn at the end.
-        end_ending: String,
+        end_ending: LineEnding,
     },
     /// A closed shape with straight edges.
     Polygon {
@@ -155,7 +251,7 @@ pub struct Annotation {
     pub contents: String,
     /// Who made it.
     pub author: Option<String>,
-    /// When it last changed, `YYYY-MM-DD HH:MM` when it could be parsed.
+    /// When it last changed, as an ISO 8601 time when it could be parsed.
     pub modified: Option<String>,
     /// The annotation this one replies to.
     pub reply_to: Option<String>,
@@ -165,23 +261,28 @@ pub struct Annotation {
     pub editable: bool,
 }
 
-/// Text markup to add to a page.
+/// An annotation to add to a page.
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct NewMarkup {
-    /// Highlight, underline, strikeout or squiggly.
-    pub style: MarkupStyle,
-    /// The areas to mark, one per line of text.
-    pub rects: Vec<Rect>,
+pub struct NewAnnotation {
+    /// What to add.
+    pub kind: AnnotationKind,
+    /// Where notes, text boxes, rectangles, ellipses and stamps go. The other kinds carry their
+    /// own positions.
+    pub rect: Option<Rect>,
     /// Its color.
     pub color: Color,
     /// 0 (invisible) to 1 (solid).
     pub opacity: f32,
-    /// The comment text; may be empty.
+    /// The comment text, or the text of a text box; may be empty.
     pub contents: String,
     /// Who made it.
     pub author: Option<String>,
+    /// For a note: the annotation it replies to. Replies are listed with the comments, not drawn.
+    pub reply_to: Option<String>,
+    /// For a reply: the review state it sets, e.g. "Accepted".
+    pub state: Option<String>,
 }
 
 /// Changes to an annotation; `None` leaves a property as it is.
@@ -195,18 +296,27 @@ pub struct AnnotationChanges {
     pub opacity: Option<f32>,
     /// New comment text.
     pub contents: Option<String>,
+    /// New author; empty for none.
+    pub author: Option<String>,
+    /// New shape and style. Must be the same kind of annotation.
+    pub kind: Option<AnnotationKind>,
+    /// New position and size, for the kinds that are placed with a rectangle.
+    pub rect: Option<Rect>,
+    /// Moves the annotation by this much, keeping its look exactly.
+    pub offset: Option<Point>,
 }
 
-/// A change to a document. Serializable, so changes can be journaled and replayed.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "camelCase")]
+/// A change to a document.
+#[derive(Debug, Clone, PartialEq)]
 pub enum EngineOp {
-    /// Adds text markup.
-    AddMarkup {
+    /// Adds an annotation.
+    AddAnnotation {
         /// The page.
         page: PageIndex,
-        /// The markup.
-        markup: NewMarkup,
+        /// What to add.
+        annotation: NewAnnotation,
+        /// For a stamp: a PNG or JPEG file to use as its picture.
+        image: Option<Vec<u8>>,
     },
     /// Changes an annotation.
     UpdateAnnotation {
@@ -224,4 +334,12 @@ pub enum EngineOp {
         /// Its id.
         id: String,
     },
+    /// Adds the annotations of an XFDF file. Ones that are already in the document (by name) are
+    /// skipped.
+    ImportXfdf {
+        /// The file's text.
+        xfdf: String,
+    },
+    /// Several changes as one step. Either all of them happen or none.
+    Batch(Vec<EngineOp>),
 }

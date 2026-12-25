@@ -116,22 +116,40 @@ pub(super) fn markup(style: MarkupStyle, quads: &[Quad], color: Color, opacity: 
     } else {
         "Normal"
     };
+    Appearance {
+        stream: form(rect, None, graphics_state(opacity, blend), ops),
+        rect,
+    }
+}
+
+/// /Resources with the graphics state `G0`.
+pub(super) fn graphics_state(opacity: f32, blend: &str) -> Dictionary {
     let state = dictionary! {
         "Type" => "ExtGState",
         "ca" => real(f64::from(opacity)),
         "CA" => real(f64::from(opacity)),
         "BM" => blend,
     };
-    let dict = dictionary! {
+    dictionary! { "ExtGState" => dictionary! { "G0" => state } }
+}
+
+/// A form XObject.
+pub(super) fn form(
+    bbox: [f64; 4],
+    matrix: Option<[f64; 6]>,
+    resources: Dictionary,
+    ops: String,
+) -> Stream {
+    let mut dict = dictionary! {
         "Type" => "XObject",
         "Subtype" => "Form",
-        "BBox" => numbers(rect),
-        "Resources" => dictionary! { "ExtGState" => dictionary! { "G0" => state } },
+        "BBox" => numbers(bbox),
+        "Resources" => resources,
     };
-    Appearance {
-        stream: Stream::new(dict, ops.into_bytes()),
-        rect,
+    if let Some(matrix) = matrix {
+        dict.set("Matrix", numbers(matrix));
     }
+    Stream::new(dict, ops.into_bytes())
 }
 
 /// A number with at most three decimals, as PDF writers usually store them.

@@ -1,8 +1,9 @@
 //! Editing open documents: running changes, undo, redo and save.
 
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use lumora_engine::{DocId, EngineError, EngineOp};
+use lumora_engine::{DocId, EngineError, EngineOp, UnsavedChanges};
 
 use crate::documents::Documents;
 use crate::history::{Command, EditStatus, EngineCommand, History};
@@ -16,16 +17,44 @@ impl Documents {
         self.with_session(id, |s| s.history())
     }
 
-    /// Applies a change and records it for undo. Returns the annotation it is about.
-    pub fn edit(&self, id: DocId, op: EngineOp) -> Result<(String, EditStatus), EngineError> {
+    /// Applies a change and records it for undo. Returns the annotations it is about; when there
+    /// are none, nothing changed and there is nothing to undo.
+    pub fn edit(&self, id: DocId, op: EngineOp) -> Result<(Vec<String>, EditStatus), EngineError> {
         // Held until the change is recorded, so edits, undo and save can't interleave.
         let history = self.history(id)?;
         let mut history = lock(&history);
         let mut command = EngineCommand::new(op);
         command.apply(self.engine(), id)?;
-        let annotation = command.annotation.clone().unwrap_or_default();
+        let annotations = command.annotations.clone();
+        if annotations.is_empty() {
+            return Ok((annotations, self.status(id, &history)?));
+        }
         history.push(Box::new(command));
-        Ok((annotation, self.changed(id, &history)?))
+        Ok((annotations, self.changed(id, &history)?))
+    }
+
+    /// Brings back unsaved changes kept by [`Documents::unsaved_changes`], as one undo step.
+    pub fn recover(&self, id: DocId, changes: UnsavedChanges) -> Result<EditStatus, EngineError> {
+        let history = self.history(id)?;
+        let mut history = lock(&history);
+        if self.status(id, &history)?.dirty {
+            return Err(EngineError::InvalidRequest(
+                "the document has other unsaved changes".into(),
+            ));
+        }
+        let applied = self.engine().recover(id, changes)?;
+        history.push(Box::new(EngineCommand::made(applied)));
+        self.changed(id, &history)
+    }
+
+    /// What a crash would lose, or `None` when everything is saved.
+    pub fn unsaved_changes(&self, id: DocId) -> Result<Option<UnsavedChanges>, EngineError> {
+        let history = self.history(id)?;
+        let history = lock(&history);
+        if !self.status(id, &history)?.dirty {
+            return Ok(None);
+        }
+        self.engine().unsaved_changes(id)
     }
 
     /// Runs any other kind of [`Command`] and records it for undo.
@@ -65,6 +94,17 @@ impl Documents {
         self.engine().save(id)?;
         history.mark_saved();
         tracing::info!(doc = id, "document saved");
+        self.status(id, &history)
+    }
+
+    /// Writes the document with its changes to a new file, which it belongs to from then on.
+    pub fn save_as(&self, id: DocId, path: &Path) -> Result<EditStatus, EngineError> {
+        let history = self.history(id)?;
+        let mut history = lock(&history);
+        self.engine().save_as(id, path)?;
+        history.mark_saved();
+        self.with_session_mut(id, |s| s.moved_to(path))?;
+        tracing::info!(doc = id, "document saved as a new file");
         self.status(id, &history)
     }
 

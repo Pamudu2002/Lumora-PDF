@@ -2326,6 +2326,7 @@ dependencies = [
  "lumora-engine",
  "lumora-jobs",
  "serde",
+ "serde_json",
  "specta",
  "tracing",
 ]
@@ -2363,6 +2364,7 @@ dependencies = [
  "lopdf",
  "pdfium-render",
  "png 0.18.1",
+ "quick-xml",
  "serde",
  "serde_json",
  "specta",

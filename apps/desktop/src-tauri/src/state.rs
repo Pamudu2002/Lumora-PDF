@@ -2,8 +2,9 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
-use lumora_core::{Documents, Searches};
+use lumora_core::{Documents, RecoveryJournal, Searches};
 use lumora_engine::{EngineErrorKind, PdfEngine, PdfiumEngine, PdfiumLibrary};
 use lumora_render::{ImageFormat, TileCache, TileService};
 use lumora_store::Store;
@@ -29,6 +30,8 @@ pub struct AppState {
     /// Recent files and saved views. None if the database couldn't be opened; the app then works
     /// without remembering anything.
     store: Option<Arc<Store>>,
+    /// Unsaved changes, kept in case of a crash. None without a data folder or an engine.
+    journal: Option<Arc<RecoveryJournal>>,
 }
 
 impl AppState {
@@ -52,10 +55,22 @@ impl AppState {
                 tracing::error!(?library, %err, "PDF engine unavailable");
                 err.to_string()
             });
+        let journal = core.as_ref().ok().and_then(|core| {
+            let dir = app.path().app_local_data_dir().ok()?.join("recovery");
+            let journal = Arc::new(RecoveryJournal::new(Arc::clone(&core.documents), dir));
+            keep_changes(Arc::clone(&journal))?;
+            Some(journal)
+        });
         Self {
             core,
             store: open_store(app),
+            journal,
         }
+    }
+
+    /// The recovery journal, if there is a place for it.
+    pub fn journal(&self) -> Option<Arc<RecoveryJournal>> {
+        self.journal.clone()
     }
 
     /// The local database, if it opened.
@@ -70,6 +85,30 @@ impl AppState {
             detail: detail.clone(),
         })
     }
+}
+
+/// Seconds between two writes of the recovery journal.
+const RECOVERY_SECONDS: u64 = 30;
+
+/// Starts the thread that keeps the journal up to date. `LUMORA_RECOVERY_SECONDS` changes how
+/// often, for tests.
+fn keep_changes(journal: Arc<RecoveryJournal>) -> Option<()> {
+    let seconds = std::env::var("LUMORA_RECOVERY_SECONDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .filter(|s| (1..=3600).contains(s))
+        .unwrap_or(RECOVERY_SECONDS);
+    std::thread::Builder::new()
+        .name("lumora-recovery".into())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_secs(seconds));
+                journal.update_all();
+            }
+        })
+        .inspect_err(|err| tracing::warn!(%err, "unsaved changes can't be kept for recovery"))
+        .ok()
+        .map(drop)
 }
 
 /// Opens `lumora.db` in the app's local data folder.

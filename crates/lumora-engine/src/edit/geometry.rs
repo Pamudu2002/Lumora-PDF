@@ -5,7 +5,7 @@ use crate::content::Rect;
 use crate::types::PageSize;
 
 /// Largest coordinate accepted from a file or the UI; keeps arithmetic and output sane.
-const MAX_COORD: f64 = 1_000_000.0;
+pub(super) const MAX_COORD: f64 = 1_000_000.0;
 
 /// A point in PDF page space (bottom-left origin).
 pub(super) type PagePoint = (f64, f64);
@@ -71,6 +71,28 @@ impl PageGeometry {
             _ => (self.width - dy, self.height - dx),
         };
         (u + self.x0, v + self.y0)
+    }
+
+    /// A display rectangle in page space, `[x0, y0, x1, y1]`.
+    pub(super) fn rect_to_page(self, r: &Rect) -> [f64; 4] {
+        let a = self.to_page(r.x, r.y);
+        let b = self.to_page(r.x + r.width, r.y + r.height);
+        [a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)]
+    }
+
+    /// Display points as a length in page units.
+    pub(super) fn length(self, points: f32) -> f64 {
+        f64::from(points) / self.scale
+    }
+
+    /// The form /Matrix that makes a drawing upright for the reader on a turned page.
+    pub(super) fn upright(self) -> [f64; 6] {
+        match self.turns {
+            0 => [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            1 => [0.0, 1.0, -1.0, 0.0, 0.0, 0.0],
+            2 => [-1.0, 0.0, 0.0, -1.0, 0.0, 0.0],
+            _ => [0.0, -1.0, 1.0, 0.0, 0.0, 0.0],
+        }
     }
 
     /// The display rectangle around some page-space points.

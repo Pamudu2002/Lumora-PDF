@@ -4,7 +4,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::annotation::{Annotation, EngineOp};
-use crate::content::{DocProperties, OutlineItem, PageLink, PageText, SearchHit, SearchOptions};
+use crate::content::{
+    DocProperties, OutlineItem, PageLink, PageText, Rect, SearchHit, SearchOptions,
+};
 use crate::edit::ObjectPatch;
 use crate::error::EngineError;
 use crate::types::{DocId, DocInfo, OpenOptions, PageIndex, PageSize, RgbaImage, TileRequest};
@@ -16,10 +18,21 @@ pub type StillNeeded = Arc<dyn Fn() -> bool + Send + Sync>;
 /// The outcome of a change.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Applied {
-    /// The annotation that was added, changed or removed.
-    pub annotation: String,
+    /// The annotations that were added, changed or removed. Empty when nothing changed.
+    pub annotations: Vec<String>,
     /// Undoes the change when given to [`PdfEngine::restore`].
     pub undo: ObjectPatch,
+}
+
+/// Unsaved changes in the form a crash can't lose: the bytes a save would append.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsavedChanges {
+    /// Length of the file the changes belong to.
+    pub base_len: u64,
+    /// When that file last changed, in milliseconds since 1970.
+    pub base_modified_ms: Option<u64>,
+    /// The bytes.
+    pub bytes: Vec<u8>,
 }
 
 fn read_only<T>() -> Result<T, EngineError> {
@@ -110,6 +123,29 @@ pub trait PdfEngine: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// The annotations on every page, in page order.
+    fn all_annotations(&self, doc: DocId) -> Result<Vec<Annotation>, EngineError> {
+        let _ = doc;
+        Ok(Vec::new())
+    }
+
+    /// The text under some areas of a page, e.g. the words a highlight marks.
+    fn text_under(
+        &self,
+        doc: DocId,
+        page: PageIndex,
+        rects: &[Rect],
+    ) -> Result<String, EngineError> {
+        let _ = (doc, page, rects);
+        Ok(String::new())
+    }
+
+    /// Every annotation as an XFDF file, which other PDF programs can import.
+    fn export_xfdf(&self, doc: DocId) -> Result<String, EngineError> {
+        let _ = doc;
+        read_only()
+    }
+
     /// Changes a document in memory. Later renders and reads show the change; the file is only
     /// written by [`PdfEngine::save`]. On failure nothing has changed.
     fn apply(&self, doc: DocId, op: EngineOp) -> Result<Applied, EngineError> {
@@ -128,6 +164,26 @@ pub trait PdfEngine: Send + Sync {
     /// are kept, and the original is replaced only once the new file is complete on disk.
     fn save(&self, doc: DocId) -> Result<(), EngineError> {
         let _ = doc;
+        read_only()
+    }
+
+    /// Saves the document with its changes as a new file, which the document then belongs to. The
+    /// old file stays as it was last saved.
+    fn save_as(&self, doc: DocId, path: &Path) -> Result<(), EngineError> {
+        let _ = (doc, path);
+        read_only()
+    }
+
+    /// The document's unsaved changes, to keep for crash recovery; `None` when there are none.
+    fn unsaved_changes(&self, doc: DocId) -> Result<Option<UnsavedChanges>, EngineError> {
+        let _ = doc;
+        Ok(None)
+    }
+
+    /// Brings back changes from [`PdfEngine::unsaved_changes`] into a freshly opened document.
+    /// Fails with [`EngineError::ChangedOnDisk`] when they belong to another version of the file.
+    fn recover(&self, doc: DocId, changes: UnsavedChanges) -> Result<Applied, EngineError> {
+        let _ = (doc, changes);
         read_only()
     }
 }

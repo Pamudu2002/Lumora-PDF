@@ -14,14 +14,15 @@ mod pdfium;
 mod types;
 
 pub use annotation::{
-    Annotation, AnnotationChanges, AnnotationKind, Color, EngineOp, MarkupStyle, NewMarkup, Point,
+    Annotation, AnnotationChanges, AnnotationKind, Color, EngineOp, LineEnding, MarkupStyle,
+    NewAnnotation, Point, TextAlign, TextFont,
 };
 pub use content::{
     DocProperties, FontInfo, LinkTarget, OutlineItem, PageLink, PageText, Rect, SearchHit,
     SearchOptions, TextRun, format_pdf_date,
 };
-pub use edit::ObjectPatch;
-pub use engine::{Applied, PdfEngine, StillNeeded};
+pub use edit::{ObjectPatch, picture_size};
+pub use engine::{Applied, PdfEngine, StillNeeded, UnsavedChanges};
 pub use error::{EngineError, EngineErrorKind};
 pub use pdfium::{PdfiumEngine, PdfiumLibrary};
 pub use types::{

@@ -14,9 +14,11 @@ use std::thread::JoinHandle;
 use crossbeam_channel::Sender;
 
 use crate::annotation::{Annotation, EngineOp};
-use crate::content::{DocProperties, OutlineItem, PageLink, PageText, SearchHit, SearchOptions};
+use crate::content::{
+    DocProperties, OutlineItem, PageLink, PageText, Rect, SearchHit, SearchOptions,
+};
 use crate::edit::{EditState, ObjectPatch};
-use crate::engine::{Applied, PdfEngine, StillNeeded};
+use crate::engine::{Applied, PdfEngine, StillNeeded, UnsavedChanges};
 use crate::error::EngineError;
 use crate::types::{DocId, DocInfo, OpenOptions, PageIndex, PageSize, RgbaImage, TileRequest};
 use worker::{Job, Worker};
@@ -158,6 +160,32 @@ impl PdfiumEngine {
         })
     }
 
+    /// Writes the document with its changes to `path` and makes that its file.
+    fn write_to(&self, doc: DocId, file: &mut DocFile, path: &Path) -> Result<(), EngineError> {
+        let state = file
+            .edit
+            .as_mut()
+            .ok_or_else(|| EngineError::Internal("the editing state is missing".into()))?;
+        state.check_unchanged_on_disk()?;
+        let (base_len, tail) = (state.base_len(), state.appended_bytes()?);
+        let temp = save::write_temp(&file.path, path, base_len, &tail)?;
+        let (original, password) = (file.path.clone(), file.password.clone());
+        let target = path.to_path_buf();
+        self.call(Lane::Query, move |w| {
+            w.replace_file(
+                doc,
+                &original,
+                &target,
+                password.as_deref(),
+                temp,
+                base_len,
+                tail,
+            )
+        })?;
+        file.path = path.to_path_buf();
+        state.mark_saved(path)
+    }
+
     /// Swaps in `patch` and shows the result; puts everything back if PDFium can't open it.
     fn swap_and_show(
         &self,
@@ -270,15 +298,46 @@ impl PdfEngine for PdfiumEngine {
         Ok(self.edit_state(doc, &mut file)?.annotations(page))
     }
 
+    fn all_annotations(&self, doc: DocId) -> Result<Vec<Annotation>, EngineError> {
+        let file = self.file(doc)?;
+        let mut file = lock(&file);
+        Ok(self.edit_state(doc, &mut file)?.all_annotations())
+    }
+
+    fn text_under(
+        &self,
+        doc: DocId,
+        page: PageIndex,
+        rects: &[Rect],
+    ) -> Result<String, EngineError> {
+        let areas = {
+            let file = self.file(doc)?;
+            let mut file = lock(&file);
+            self.edit_state(doc, &mut file)?.page_areas(page, rects)?
+        };
+        self.call(Lane::Query, move |w| w.text_inside(doc, page, &areas))
+    }
+
+    fn export_xfdf(&self, doc: DocId) -> Result<String, EngineError> {
+        let file = self.file(doc)?;
+        let mut file = lock(&file);
+        let name = file
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Ok(self.edit_state(doc, &mut file)?.export_xfdf(&name))
+    }
+
     fn apply(&self, doc: DocId, op: EngineOp) -> Result<Applied, EngineError> {
         let file = self.file(doc)?;
         let mut file = lock(&file);
-        let (annotation, undo) = self.edit_state(doc, &mut file)?.apply(op)?;
+        let (annotations, undo) = self.edit_state(doc, &mut file)?.apply(op)?;
         if let Err(err) = self.show_changes(doc, &file) {
             self.edit_state(doc, &mut file)?.swap(undo);
             return Err(err);
         }
-        Ok(Applied { annotation, undo })
+        Ok(Applied { annotations, undo })
     }
 
     fn restore(&self, doc: DocId, patch: ObjectPatch) -> Result<ObjectPatch, EngineError> {
@@ -293,17 +352,36 @@ impl PdfEngine for PdfiumEngine {
         let Some(state) = &file.edit else {
             return Ok(());
         };
-        state.check_unchanged_on_disk()?;
-        let (base_len, tail) = (state.base_len(), state.appended_bytes()?);
-        if tail.is_empty() {
-            return Ok(());
+        if state.appended_bytes()?.is_empty() {
+            return state.check_unchanged_on_disk();
         }
-        let temp = save::write_temp(&file.path, base_len, &tail)?;
-        let (path, password) = (file.path.clone(), file.password.clone());
-        self.call(Lane::Query, move |w| {
-            w.replace_file(doc, &path, password.as_deref(), temp, base_len, tail)
-        })?;
-        self.edit_state(doc, &mut file)?.mark_saved()
+        let path = file.path.clone();
+        self.write_to(doc, &mut file, &path)
+    }
+
+    fn save_as(&self, doc: DocId, path: &Path) -> Result<(), EngineError> {
+        let file = self.file(doc)?;
+        let mut file = lock(&file);
+        self.edit_state(doc, &mut file)?;
+        self.write_to(doc, &mut file, path)
+    }
+
+    fn unsaved_changes(&self, doc: DocId) -> Result<Option<UnsavedChanges>, EngineError> {
+        let file = self.file(doc)?;
+        let file = lock(&file);
+        file.edit.as_ref().map_or(Ok(None), EditState::unsaved)
+    }
+
+    fn recover(&self, doc: DocId, changes: UnsavedChanges) -> Result<Applied, EngineError> {
+        let file = self.file(doc)?;
+        let mut file = lock(&file);
+        let password = file.password.clone();
+        let patch = self
+            .edit_state(doc, &mut file)?
+            .recovered(&changes, password.as_deref())?;
+        let annotations = vec!["recovered".to_string()];
+        let undo = self.swap_and_show(doc, &mut file, patch)?;
+        Ok(Applied { annotations, undo })
     }
 }
 

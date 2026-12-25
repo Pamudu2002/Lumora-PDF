@@ -43,11 +43,22 @@ pub fn run() {
             create_main_window(app, &settings_script)?;
             Ok(())
         })
-        .run(tauri::generate_context!());
+        .build(tauri::generate_context!());
 
-    if let Err(err) = result {
-        eprintln!("Lumora PDF failed to start: {err}");
-        std::process::exit(1);
+    match result {
+        Ok(app) => app.run(|app, event| {
+            // The window asks about unsaved changes before it closes, so nothing here is needed
+            // for recovery any more.
+            if matches!(event, tauri::RunEvent::Exit)
+                && let Some(journal) = app.state::<AppState>().journal()
+            {
+                journal.forget_all();
+            }
+        }),
+        Err(err) => {
+            eprintln!("Lumora PDF failed to start: {err}");
+            std::process::exit(1);
+        }
     }
 }
 

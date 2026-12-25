@@ -1,4 +1,4 @@
-//! Golden render test: page 1 of every corpus file, rendered at scale 1.0 from 512 px tiles and
+//! Golden render tests: a saved file with every annotation type, and page 1 of every corpus file, rendered at scale 1.0 from 512 px tiles and
 //! compared with `tests/golden/` within a small tolerance.
 //!
 //! ```text
@@ -12,10 +12,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
+mod samples;
 
 use std::path::{Path, PathBuf};
 
-use common::{engine, repo_root};
+use common::{TestPage, engine, repo_root, temp_dir, write_pdf};
 use lumora_engine::{OpenOptions, PdfEngine, RgbaImage, TileRequest};
 use serde::Deserialize;
 
@@ -143,16 +144,91 @@ fn compare(expected: &RgbaImage, actual: &RgbaImage) -> (f64, RgbaImage) {
     )
 }
 
+/// Compares an image with its golden image. Returns what is wrong, if anything; with
+/// `LUMORA_UPDATE_GOLDEN` set it writes the golden image instead.
+fn check_golden(file: &str, actual: &RgbaImage) -> Option<String> {
+    let golden = golden_path(file);
+    if std::env::var_os("LUMORA_UPDATE_GOLDEN").is_some() {
+        write_png(&golden, actual);
+        return None;
+    }
+    if !golden.exists() {
+        return Some(format!(
+            "{file}: no golden image (run with LUMORA_UPDATE_GOLDEN=1)"
+        ));
+    }
+    let output = |kind: &str| {
+        repo_root()
+            .join("tests/golden/_diff")
+            .join(Path::new(file).with_extension(kind))
+    };
+    for kind in ["actual.png", "diff.png"] {
+        let _ = std::fs::remove_file(output(kind)); // from an earlier run
+    }
+    let expected = read_png(&golden);
+    if (expected.width, expected.height) != (actual.width, actual.height) {
+        write_png(&output("actual.png"), actual);
+        return Some(format!(
+            "{file}: size {}×{} differs from golden {}×{}",
+            actual.width, actual.height, expected.width, expected.height
+        ));
+    }
+    let (ratio, diff) = compare(&expected, actual);
+    (ratio > MAX_DIFF_RATIO).then(|| {
+        write_png(&output("actual.png"), actual);
+        write_png(&output("diff.png"), &diff);
+        format!("{file}: {:.3}% of pixels differ", ratio * 100.0)
+    })
+}
+
+/// Every annotation type, saved to a file and drawn by PDFium from that file alone.
+#[test]
+fn saved_annotations_match_golden_images() {
+    let engine = engine();
+    let path = temp_dir("golden-annotations").join("annotations.pdf");
+    let pages = [0, 90].map(|rotate| {
+        let (width, height) = if rotate == 0 {
+            (420.0, 600.0)
+        } else {
+            (600.0, 420.0)
+        };
+        TestPage {
+            width,
+            height,
+            rotate,
+            content: String::new(),
+        }
+    });
+    write_pdf(&path, "Annotations", &pages);
+    let (doc, _) = engine.open(&path, OpenOptions::default()).unwrap();
+    for page in [0, 1] {
+        for (_, sample) in samples::samples() {
+            engine.apply(doc, samples::adding(page, sample)).unwrap();
+        }
+    }
+    engine.save(doc).unwrap();
+    engine.close(doc).unwrap();
+
+    let (doc, _) = engine.open(&path, OpenOptions::default()).unwrap();
+    let failures: Vec<String> = ["annotations/upright.png", "annotations/rotated.png"]
+        .into_iter()
+        .zip(0..)
+        .filter_map(|(file, page)| check_golden(file, &engine.render_page(doc, page, 1.5).unwrap()))
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "see tests/golden/_diff/:\n{}",
+        failures.join("\n")
+    );
+}
+
 #[test]
 fn page_one_matches_golden_images() {
-    let update = std::env::var_os("LUMORA_UPDATE_GOLDEN").is_some();
     let engine = engine();
     let manifest: Manifest = serde_json::from_str(
         &std::fs::read_to_string(repo_root().join("tests/corpus/manifest.json")).unwrap(),
     )
     .unwrap();
-    let diff_dir = repo_root().join("tests/golden/_diff");
-    let _ = std::fs::remove_dir_all(&diff_dir);
 
     let mut failures = Vec::new();
     let mut checked = 0;
@@ -171,56 +247,15 @@ fn page_one_matches_golden_images() {
         let actual = render_page_one(&engine, doc);
         engine.close(doc).unwrap();
 
-        let golden = golden_path(&entry.file);
-        if update || !golden.exists() {
-            if !update {
-                failures.push(format!(
-                    "{}: no golden image (run with LUMORA_UPDATE_GOLDEN=1)",
-                    entry.file
-                ));
-                continue;
-            }
-            write_png(&golden, &actual);
-            continue;
-        }
         checked += 1;
-        let expected = read_png(&golden);
-        if (expected.width, expected.height) != (actual.width, actual.height) {
-            failures.push(format!(
-                "{}: size {}×{} differs from golden {}×{}",
-                entry.file, actual.width, actual.height, expected.width, expected.height
-            ));
-            write_png(
-                &diff_dir.join(Path::new(&entry.file).with_extension("actual.png")),
-                &actual,
-            );
-            continue;
-        }
-        let (ratio, diff) = compare(&expected, &actual);
-        if ratio > MAX_DIFF_RATIO {
-            failures.push(format!(
-                "{}: {:.3}% of pixels differ",
-                entry.file,
-                ratio * 100.0
-            ));
-            write_png(
-                &diff_dir.join(Path::new(&entry.file).with_extension("actual.png")),
-                &actual,
-            );
-            write_png(
-                &diff_dir.join(Path::new(&entry.file).with_extension("diff.png")),
-                &diff,
-            );
-        }
+        failures.extend(check_golden(&entry.file, &actual));
     }
     assert!(
         failures.is_empty(),
         "golden mismatches (see tests/golden/_diff/):\n{}",
         failures.join("\n")
     );
-    if !update {
-        assert!(checked >= 30, "only {checked} golden images were compared");
-    }
+    assert!(checked >= 30, "only {checked} golden images were compared");
 }
 
 #[test]

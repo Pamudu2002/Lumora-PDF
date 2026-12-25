@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use lumora_engine::{DocId, DocInfo, PageSize};
 use serde::Serialize;
 
+use crate::comments::Quotes;
 use crate::history::History;
 
 /// A document revision. Bumped by every change, so tile URLs (which include it) change too and the
@@ -23,6 +24,8 @@ pub struct DocSession {
     /// Locked for the whole of a change, separately from the session registry, so a slow change
     /// doesn't hold up other documents or rendering.
     history: Arc<Mutex<History>>,
+    /// The text under highlights and the like, so listing comments again is quick.
+    quotes: Arc<Mutex<Quotes>>,
 }
 
 impl DocSession {
@@ -35,6 +38,7 @@ impl DocSession {
             page_sizes,
             revision: 0,
             history: Arc::default(),
+            quotes: Arc::default(),
         }
     }
 
@@ -69,8 +73,17 @@ impl DocSession {
         self.revision
     }
 
+    /// Follows the document to the file it was saved as.
+    pub(crate) fn moved_to(&mut self, path: &Path) {
+        self.path = path.to_path_buf();
+    }
+
     pub(crate) fn history(&self) -> Arc<Mutex<History>> {
         Arc::clone(&self.history)
+    }
+
+    pub(crate) fn quotes(&self) -> Arc<Mutex<Quotes>> {
+        Arc::clone(&self.quotes)
     }
 
     /// What the UI needs to show the document.
