@@ -5,9 +5,11 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+  # release.yml runs the same checks before it builds.
+  workflow_call:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -69,6 +71,22 @@ jobs:
 
       - name: Golden render test
         run: cargo test -p lumora-engine --features golden --test golden
+
+      # qpdf checks the files Lumora writes. It is only used here and isn't part of the app.
+      - name: Install qpdf
+        shell: pwsh
+        run: |
+          choco install qpdf -y --no-progress
+          $qpdf = (Get-Command qpdf -ErrorAction SilentlyContinue).Source
+          if (-not $qpdf) {
+            $qpdf = Get-ChildItem "$env:ProgramFiles\qpdf*\bin\qpdf.exe" |
+              Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $qpdf) { throw "qpdf wasn't installed" }
+          "LUMORA_QPDF=$qpdf" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Check saved files with qpdf
+        run: cargo test -p lumora-engine --test qpdf
 
       - name: Upload golden diffs
         if: failure()

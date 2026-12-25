@@ -34,3 +34,6 @@ Thumbs.db
 # Test corpus files that must not be committed
 tests/corpus/private/
 tests/corpus/large/
+
+# License texts for the About dialog (written by scripts/generate-notices.mjs before every build)
+apps/desktop/public/licenses.txt
